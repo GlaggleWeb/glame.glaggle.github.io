@@ -702,6 +702,34 @@
     to   { transform: translateX(100%); }
 }
 
+        .dd-wrap { position: relative; }
+
+.dd-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);   /* öffnet nach oben, weil die Bar unten sitzt */
+    left: 0;
+    min-width: 200px;
+    background: var(--bg-color, #1e1e1e);
+    border: 1px solid var(--border-color, #444);
+    border-radius: 12px;
+    padding: 6px;
+    display: none;
+    z-index: 60;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+}
+.dd-menu.open { display: block; }
+
+.dd-item {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; text-align: left;
+    background: transparent; border: none;
+    color: var(--text-color);
+    padding: 8px 10px; border-radius: 8px;
+    font-size: 0.85rem; cursor: pointer;
+    transition: background 0.15s ease;
+}
+.dd-item:hover { background: rgba(109, 74, 255, 0.15); }
+.dd-item.selected { color: var(--primary); font-weight: 600; }
         
     </style>
 </head>
@@ -729,23 +757,49 @@
 
 <div id="input-wrapper">
     <div class="search-bar-container">
-        <!-- Kompakte Controls links in der Bar -->
         <div class="inline-controls">
-            <select id="model-select" class="control-dropdown-mini" onchange="handleModelChange()" title="Modell wählen">
-                <option value="@cf/google/gemma-4-26b-a4b-it">Standard</option>
-                <option value="@cf/meta/llama-4-scout-17b-16e-instruct">Llama 4</option>
-                <option value="@cf/mistral/mistral-7b-instruct-v0.2-lora">Mistral</option>
-                <option value="@cf/qwen/qwen3.8-27b">Qwen</option>
-            </select>
+    <!-- Unsichtbar: Originalselektoren, damit die gesamte Logik weiterläuft -->
+    <select id="model-select" style="display:none" onchange="handleModelChange()">
+        <option value="@cf/google/gemma-4-26b-a4b-it">Standard</option>
+        <option value="@cf/meta/llama-4-scout-17b-16e-instruct">Llama 4</option>
+        <option value="@cf/mistral/mistral-7b-instruct-v0.2-lora">Mistral</option>
+        <option value="@cf/qwen/qwen3.8-27b">Qwen</option>
+    </select>
+    <select id="mode-select" style="display:none">
+        <option value="chat">Chat</option>
+        <option value="canvas">Canvas</option>
+        <option value="trip">Reise</option>
+        <option value="recipe">Rezept</option>
+        <option value="quiz">Quiz</option>
+    </select>
 
-            <select id="mode-select" class="control-dropdown-mini" title="Modus wählen">
-                <option value="chat">Chat</option>
-                <option value="canvas">Canvas</option>
-                <option value="trip">Reise</option>
-                <option value="recipe">Rezept</option>
-                <option value="quiz">Quiz</option>
-            </select>
+    <!-- Modell-Icon -->
+    <div class="dd-wrap">
+        <button class="icon-btn" id="model-icon-btn" onclick="toggleDD(event, 'dd-model')" title="Modell wählen">
+            <i class="fas fa-microchip"></i>
+        </button>
+        <div class="dd-menu" id="dd-model">
+            <button class="dd-item" data-value="@cf/google/gemma-4-26b-a4b-it" onclick="pickOption('dd-model','model-select',this)">⭐ Standard</button>
+            <button class="dd-item" data-value="@cf/meta/llama-4-scout-17b-16e-instruct" onclick="pickOption('dd-model','model-select',this)">Llama 4</button>
+            <button class="dd-item" data-value="@cf/mistral/mistral-7b-instruct-v0.2-lora" onclick="pickOption('dd-model','model-select',this)">Mistral</button>
+            <button class="dd-item" data-value="@cf/qwen/qwen3.8-27b" onclick="pickOption('dd-model','model-select',this)">Qwen</button>
         </div>
+    </div>
+
+    <!-- Modus-Icon -->
+    <div class="dd-wrap">
+        <button class="icon-btn" onclick="toggleDD(event, 'dd-mode')" title="Modus wählen">
+            <i class="fas fa-wand-magic-sparkles"></i>
+        </button>
+        <div class="dd-menu" id="dd-mode">
+            <button class="dd-item" data-value="chat" onclick="pickOption('dd-mode','mode-select',this)">💬 Chat</button>
+            <button class="dd-item" data-value="canvas" onclick="pickOption('dd-mode','mode-select',this)">🎨 Canvas</button>
+            <button class="dd-item" data-value="trip" onclick="pickOption('dd-mode','mode-select',this)">✈️ Reise</button>
+            <button class="dd-item" data-value="recipe" onclick="pickOption('dd-mode','mode-select',this)">🍽️ Rezept</button>
+            <button class="dd-item" data-value="quiz" onclick="pickOption('dd-mode','mode-select',this)">🧠 Quiz</button>
+        </div>
+    </div>
+</div>
 
         <!-- Bildvorschau -->
         <div id="image-preview-box">
@@ -901,8 +955,10 @@ let lastLabelTs = 0;        // ← neu: global
             modelSelect.value = "@cf/google/gemma-4-26b-a4b-it";
             
             // Kurzes, leuchtendes Feedback im UI, damit der User den Wechsel bemerkt
-            modelSelect.style.boxShadow = "0 0 15px var(--primary)";
-            setTimeout(() => { modelSelect.style.boxShadow = "none"; }, 1000);
+            // statt: modelSelect.style.boxShadow = ...
+const iconBtn = document.getElementById("model-icon-btn");
+iconBtn.style.boxShadow = "0 0 15px var(--primary)";
+setTimeout(() => { iconBtn.style.boxShadow = "none"; }, 1000);
         };
         reader.readAsDataURL(file);
     }
@@ -1570,22 +1626,40 @@ const finalSystemPrompt =
 }
         
 
-      
 const botBubble = loadingIndicator.querySelector(".bubble");
-
-
 const reader = res.body.getReader();
 const decoder = new TextDecoder("utf-8");
 let buffer = "";
 
+while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
 
-if (content) {
-    fullReply += content;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
 
-    const pct = computeRealProgress(builderType, fullReply);
-    if (liveProgress.setProgress) liveProgress.setProgress(pct);
+    for (const line of lines) {
+        let l = line.trim();
+        if (!l || l === "data: [DONE]") continue;
+        if (l.startsWith("data:")) l = l.slice(5).trim();
 
-    chatWindow.scrollTop = chatWindow.scrollHeight;
+        try {
+            const json = JSON.parse(l);
+            const content = json.response ?? json.choices?.[0]?.delta?.content ?? "";
+
+            if (content) {
+                fullReply += content;
+
+                const pct = computeRealProgress(builderType, fullReply);
+                if (liveProgress.setProgress) liveProgress.setProgress(pct);
+
+                chatWindow.scrollTop = chatWindow.scrollHeight;
+            }
+        } catch (e) {
+            console.error("Stream-Parse-Fehler:", l, e);
+        }
+    }
 }
 
 // Stream fertig → ZUERST Tags entfernen
@@ -2708,6 +2782,39 @@ function parseAndRenderRecipe(text, bubbleElement) {
     chatWindow.scrollTop = chatWindow.scrollHeight;
     return true;
 }
+
+    function toggleDD(e, id) {
+    e.stopPropagation();
+    document.querySelectorAll(".dd-menu.open").forEach(m => {
+        if (m.id !== id) m.classList.remove("open");
+    });
+    document.getElementById(id).classList.toggle("open");
+}
+
+function pickOption(menuId, selectId, btn) {
+    const sel = document.getElementById(selectId);
+    sel.value = btn.dataset.value;                      // gesamte Logik bleibt kompatibel
+    document.querySelectorAll("#" + menuId + " .dd-item")
+        .forEach(i => i.classList.toggle("selected", i === btn));
+    document.getElementById(menuId).classList.remove("open");
+    if (selectId === "model-select") handleModelChange();  // Denkstufen-Logik manuell anstoßen
+}
+
+// Klick außerhalb schließt alle Menüs
+document.addEventListener("click", (e) => {
+    if (!e.target.closest(".dd-wrap"))
+        document.querySelectorAll(".dd-menu.open").forEach(m => m.classList.remove("open"));
+});
+
+// Häkchen beim Start auf die aktuell gewählten Werte setzen
+function initDDSelection() {
+    ["model-select", "mode-select"].forEach(sid => {
+        const val = document.getElementById(sid).value;
+        document.querySelectorAll(`.dd-item[data-value="${val}"]`)
+            .forEach(i => i.classList.add("selected"));
+    });
+}
+initDDSelection();
 </script>
 </body>
 </html>
