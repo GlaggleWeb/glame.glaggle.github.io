@@ -896,11 +896,12 @@
         </select>
     </div>
     <div class="ap-section" id="thinking-section" style="display:none">
-    <label><i class="fas fa-brain"></i> Denkstufe</label>
-    <select id="thinking-level" class="ap-select">
-        <option value="normal">Normal</option>
-        <option value="deep">Tiefes Denken</option>
-    </select>
+   <label><i class="fas fa-brain"></i> Reasoning</label>
+<select id="thinking-level" class="ap-select">
+    <option value="low">Low – schnell</option>
+    <option value="medium">Medium – ausgeglichen</option>
+    <option value="xhigh" selected>X-High – maximal (Standard)</option>
+</select>
 </div>
     <button class="ap-upload" onclick="document.getElementById('image-file-input').click()">
         <i class="fas fa-paperclip"></i> Bild oder Datei anhängen
@@ -1290,17 +1291,15 @@ async function confirmLoginLink() {
     // CHAT ENGINE, TYPEWRITER EFFECT & UI
     // ==========================================
 
-    // Zeigt die Denkstufe nur bei unterstützten Modellen an (z.B. Qwen oder Llama)
 function handleModelChange() {
     const selectedModel = document.getElementById("model-select").value;
     const thinkingSelect = document.getElementById("thinking-level");
-    
-    // Beispiel: Qwen und Llama unterstützen Tiefen-Denken
-    if (selectedModel.includes("qwen") || selectedModel.includes("llama")) {
-        thinkingSelect.style.display = "inline-block";
-    } else {
-        thinkingSelect.style.display = "none";
-    }
+
+    if (!thinkingSelect) return;   // Crash-Guard
+
+    const THINKING_MODELS = ["@cf/qwen/qwen3.8-27b"];
+    const supports = THINKING_MODELS.some(m => selectedModel === m);
+    thinkingSelect.style.display = supports ? "inline-block" : "none";
 }
 
 async function showBuilderAnimation(bubbleElement, type, isActive) {
@@ -1724,10 +1723,9 @@ const payload = {
     ]
 };
 
-// Denkstufe nur mitschicken, wenn sie sichtbar ist
 const ts = document.getElementById("thinking-level");
 if (ts && ts.style.display !== "none") {
-    payload.thinking = ts.value;   // Feldname an deinen Worker anpassen
+    payload.reasoning_effort = ts.value;
 }
 
 
