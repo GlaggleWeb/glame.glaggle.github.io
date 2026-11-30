@@ -758,6 +758,72 @@
 .ap-upload:hover { background: rgba(109, 74, 255, 0.22); }
 
         #input-wrapper { position: relative; }
+
+        /* --- QUIZ CARDS --- */
+.quiz-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.quiz-question {
+    background: var(--bg-color);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+}
+
+.quiz-question p {
+    font-weight: bold;
+    font-size: 0.98rem;
+    margin-bottom: 10px;
+}
+
+.quiz-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.quiz-options button {
+    flex: 1 1 45%;
+    min-width: 140px;
+    background: var(--input-bg);
+    border: 1px solid var(--card-border);
+    color: var(--text-color);
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: 0.2s;
+}
+.quiz-options button:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+    transform: translateY(-1px);
+}
+.quiz-options button:disabled {
+    cursor: default;
+    opacity: 0.85;
+}
+.quiz-options button[style*="#34A853"],
+.quiz-options button[style*="#EA4335"] {
+    opacity: 1;
+    border: none;
+}
+
+.quiz-result {
+    background: rgba(0, 127, 255, 0.1);
+    border: 1px solid var(--primary);
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+    font-weight: bold;
+    color: var(--primary);
+    text-align: center;
+}
+        
     </style>
 </head>
 <body data-theme="auto">
@@ -829,6 +895,13 @@
             <option value="quiz">🧠 Quiz</option>
         </select>
     </div>
+    <div class="ap-section" id="thinking-section" style="display:none">
+    <label><i class="fas fa-brain"></i> Denkstufe</label>
+    <select id="thinking-level" class="ap-select">
+        <option value="normal">Normal</option>
+        <option value="deep">Tiefes Denken</option>
+    </select>
+</div>
     <button class="ap-upload" onclick="document.getElementById('image-file-input').click()">
         <i class="fas fa-paperclip"></i> Bild oder Datei anhängen
     </button>
@@ -1641,18 +1714,21 @@ Glame Pro: "Hallo! 👋 Mir geht es super, danke der Nachfrage! ✨ Wie kann ich
 const activeMode = builderType || selectedMode;
 const finalSystemPrompt =
     systemPrompt + "\n\n" + (modeInstructions[activeMode] || modeInstructions.chat);
-    const payload = {
-        model: document.getElementById("model-select").value,
-        stream: true,
-        messages: [
-            { 
-                role: "system", 
-                content: finalSystemPrompt
-            },
-            ...history,
-            { role: "user", content: userContent }
-        ]
-    };
+const payload = {
+    model: document.getElementById("model-select").value,
+    stream: true,
+    messages: [
+        { role: "system", content: finalSystemPrompt },
+        ...history,
+        { role: "user", content: userContent }
+    ]
+};
+
+// Denkstufe nur mitschicken, wenn sie sichtbar ist
+const ts = document.getElementById("thinking-level");
+if (ts && ts.style.display !== "none") {
+    payload.thinking = ts.value;   // Feldname an deinen Worker anpassen
+}
 
 
     try {
