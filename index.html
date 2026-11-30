@@ -1238,7 +1238,15 @@ async function showBuilderAnimation(bubbleElement, type, isActive) {
     // Erwartete Antwortlängen pro Modus (Basis für Schätz-Fortschritt)
     const targets = { canvas: 6000, trip: 2000, recipe: 1200, quiz: 1500 };
     const targetChars = targets[type] || 800;
-    let aiControlled = false;
+    // statt: let aiControlled = false;
+let aiControlled = false;
+let lastLabelTs = 0;
+
+liveProgress.setLabel = (label) => {
+    lastLabelTs = Date.now();
+    stepEl.classList.remove("step-fade-out");
+    stepEl.textContent = label;
+};
     let index = 0;   // falls nicht schon weiter oben deklariert
 
     function switchMode(newType) {
@@ -1258,8 +1266,10 @@ async function showBuilderAnimation(bubbleElement, type, isActive) {
         stepEl.textContent = label;
     };
 
-    liveProgress.finish = () => progressBar.style.width = "100%";
-
+    liveProgress.finish = () => {
+    aiControlled = true;                 // Loop-Balken nicht mehr überschreiben lassen
+    progressBar.style.width = "100%";
+};
     liveProgress.update = (rawText) => {
         // Modus automatisch wechseln, sobald Spezial-Tag auftaucht
         if (rawText.includes("[RECIPE]") && type !== "recipe") switchMode("recipe");
@@ -1282,10 +1292,17 @@ async function showBuilderAnimation(bubbleElement, type, isActive) {
         }
     };
     
-while (isActive()) {                                  
+while (isActive()) {
     if (!bubbleElement.isConnected) break;
 
-    // Sanfter Übergang: Text ausblenden → wechseln → einblenden
+    // KI liefert frische Labels? Dann nichts überschreiben.
+    const aiFresh = Date.now() - lastLabelTs < 8000;
+    if (aiFresh) {
+        await sleepWhile(500);
+        continue;
+    }
+
+    // Sonst: bisherige Rotationslogik
     stepEl.classList.add("step-fade-out");
     await sleepWhile(250);
 
@@ -1294,7 +1311,6 @@ while (isActive()) {
     stepEl.textContent = cfg.steps[index];
     stepEl.classList.remove("step-fade-out");
 
-    // Fortschrittsbalken füllt sich pro Step
     const progress = ((index + 1) / cfg.steps.length) * 100;
     progressBar.style.width = progress + "%";
 
@@ -1629,6 +1645,26 @@ let buffer = "";
                         // Live-Text + Schätz-Balken füttern
                         if (liveProgress.update) liveProgress.update(fullReply);
 
+                        // Struktur-Fallback: echte Inhaltsfortschritte zählen
+if (!aiControlled && liveProgress.setProgress) {
+    let structPct = 0;
+    if (builderType === "quiz") {
+        const qs = (fullReply.match(/"q"\s*:/g) || []).length;
+        structPct = Math.min(95, 10 + qs * 17);          // 5 Fragen → ~95%
+    } else if (builderType === "recipe") {
+        const ing = (fullReply.match(/^\s*"|\[\s*"/gm) || []).length;
+        const steps = (fullReply.match(/"steps"/i) ? 1 : 0);
+        structPct = Math.min(95, 15 + ing * 4 + steps * 30);
+    } else if (builderType === "trip") {
+        const days = (fullReply.match(/"day"\s*:/g) || []).length;
+        structPct = Math.min(95, 15 + days * 22);
+    } else if (builderType === "canvas") {
+        const lines = (fullReply.match(/```[\s\S]*/) ? fullReply.split("\n").length : 0);
+        structPct = Math.min(95, lines * 2);
+    }
+    if (structPct > 0) liveProgress.setProgress(structPct);
+}
+
                         chatWindow.scrollTop = chatWindow.scrollHeight;
                     }
                 } catch (e) {
@@ -1637,8 +1673,21 @@ let buffer = "";
             }
         }
 
-        animationActive = false;
-if (animationPromise) await animationPromise;   // Loop beendet sich sauber
+// Stream fertig → ZUERST Tags entfernen
+fullReply = fullReply
+    .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
+    .replace(/\(\(\([^)]*$/, "")
+    .trim();
+
+if (liveProgress.finish) liveProgress.finish();
+liveProgress.update = null;
+liveProgress.setProgress = null;
+liveProgress.setLabel = null;
+liveProgress.finish = null;
+
+// Loop sauber beenden, DANN einmal einblenden und rendern
+animationActive = false;
+if (animationPromise) await animationPromise;
 
 const animBox = botBubble.querySelector(".builder-anim");
 if (animBox) {
@@ -1646,31 +1695,6 @@ if (animBox) {
     animBox.style.opacity = "0";
     await new Promise(r => setTimeout(r, 250));
 }
-botBubble.classList.add("answer-fade-in");
-updateBubbleContent(botBubble, fullReply);
-        
-        
-        
-// Stream fertig → Tags entfernen, Balken auf 100 %
-fullReply = fullReply
-    .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
-    .replace(/\(\(\([^)]*$/, "")
-    .trim();
-
-if (liveProgress.finish) liveProgress.finish();   // ← statt progressBarAccess
-
-liveProgress.update = null;
-liveProgress.setProgress = null;
-liveProgress.setLabel = null;
-liveProgress.finish = null;
-
-await new Promise(r => setTimeout(r, 400));   
-animationActive = false;
-
-
-
-
-// Antwort elegant einblenden
 botBubble.classList.add("answer-fade-in");
 
 if (!fullReply.trim()) {
@@ -1681,7 +1705,6 @@ if (!fullReply.trim()) {
 }
 
 updateBubbleContent(botBubble, fullReply);
-
 chatWindow.scrollTop = chatWindow.scrollHeight;
 
 // Für deine bestehende Canvas- und Spezialformat-Logik
