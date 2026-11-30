@@ -702,16 +702,6 @@
     to   { transform: translateX(100%); }
 }
 
-        .builder-live {
-    font-size: 0.8rem;
-    color: var(--desc-color, #889);
-    margin-bottom: 10px;
-    min-height: 1.2em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0.85;
-}
         
     </style>
 </head>
@@ -1228,91 +1218,49 @@ lastLabelTs = 0;        // ← neu
             </div>
         </div>
     `;
+const stepEl = bubbleElement.querySelector(".builder-step");
+const progressBar = bubbleElement.querySelector(".builder-progress-bar");
 
-    const stepEl = bubbleElement.querySelector(".builder-step");
-    const progressBar = bubbleElement.querySelector(".builder-progress-bar");
-        const sleepWhile = async (ms) => {
-        const end = Date.now() + ms;
-        while (Date.now() < end && isActive() && bubbleElement.isConnected) {
-            await new Promise(r => setTimeout(r, 100));
-        }
-    };
-        const liveEl = bubbleElement.querySelector(".builder-live");
-
-    // Erwartete Antwortlängen pro Modus (Basis für Schätz-Fortschritt)
-    const targets = { canvas: 6000, trip: 2000, recipe: 1200, quiz: 1500 };
-    const targetChars = targets[type] || 800;
-
-liveProgress.setLabel = (label) => {
-    lastLabelTs = Date.now();
-    stepEl.classList.remove("step-fade-out");
-    stepEl.textContent = label;
-};
-    let index = 0;   // falls nicht schon weiter oben deklariert
-
-    function switchMode(newType) {
-        const c = configs[newType];
-        bubbleElement.querySelector(".builder-icon i").className = "fas " + c.icon;
-        bubbleElement.querySelector(".builder-icon").style.setProperty("--accent", c.accent);
-        progressBar.style.setProperty("--accent", c.accent);
-        index = 0;
+const sleepWhile = async (ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end && isActive() && bubbleElement.isConnected) {
+        await new Promise(r => setTimeout(r, 100));
     }
+};
 
-    liveProgress.setProgress = (pct) => {
-        aiControlled = true;
-        progressBar.style.width = pct + "%";
-    };
+currentPct = 0;   // ← Reset pro Anfrage (wichtig!)
 
-    liveProgress.finish = () => {
-    aiControlled = true;                 // Loop-Balken nicht mehr überschreiben lassen
+liveProgress.setProgress = (pct) => {
+    // monoton: nie rückwärts
+    currentPct = Math.max(currentPct, Math.min(100, Math.round(pct)));
+    progressBar.style.width = currentPct + "%";
+};
+
+liveProgress.finish = () => {
+    currentPct = 100;
     progressBar.style.width = "100%";
 };
-    liveProgress.update = (rawText) => {
-        // Modus automatisch wechseln, sobald Spezial-Tag auftaucht
-        if (rawText.includes("[RECIPE]") && type !== "recipe") switchMode("recipe");
-        else if (rawText.includes("[TRIP]") && type !== "trip") switchMode("trip");
-        else if (rawText.includes("[QUIZ]") && type !== "quiz") switchMode("quiz");
 
-        // Live-Snippet: Progress-Tags und Code-Fetzen herausfiltern
-        const snippet = rawText
-            .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
-            .replace(/\(\(\([^)]*$/, "")
-            .replace(/```[\s\S]*/g, "… Code wird generiert …")
-            .replace(/[#*_>`~\[\]]/g, "")
-            .trim();
-        liveEl.textContent = snippet.slice(-90);
-
-        // Schätz-Balken nur, wenn die KI noch keine echten Prozente lieferte
-        if (!aiControlled) {
-            const est = Math.min(95, Math.round((snippet.length / targetChars) * 100));
-            progressBar.style.width = Math.max(8, est) + "%";
-        }
-    };
-    
+// Sprüche: Bucket nach echtem Fortschritt, nicht mehr frei rotierend
+let lastIdx = -1;
 while (isActive()) {
     if (!bubbleElement.isConnected) break;
 
-    // KI liefert frische Labels? Dann nichts überschreiben.
-    const aiFresh = Date.now() - lastLabelTs < 8000;
-    if (aiFresh) {
-        await sleepWhile(500);
-        continue;
+    const idx = Math.min(
+        cfg.steps.length - 1,
+        Math.floor((currentPct / 100) * cfg.steps.length)
+    );
+
+    if (idx !== lastIdx) {
+        stepEl.classList.add("step-fade-out");
+        await sleepWhile(250);
+        if (!isActive()) break;
+        stepEl.textContent = cfg.steps[idx];
+        stepEl.classList.remove("step-fade-out");
+        lastIdx = idx;
     }
 
-    // Sonst: bisherige Rotationslogik
-    stepEl.classList.add("step-fade-out");
-    await sleepWhile(250);
-
-    if (!isActive()) break;
-
-    stepEl.textContent = cfg.steps[index];
-    stepEl.classList.remove("step-fade-out");
-
-    const progress = ((index + 1) / cfg.steps.length) * 100;
-    progressBar.style.width = progress + "%";
-
-    index = (index + 1) % cfg.steps.length;
-    await sleepWhile(2200);
+    await sleepWhile(300);
 }
     }   
     const modeInstructions = {
@@ -1354,6 +1302,42 @@ Verwende das vorgeschriebene [QUIZ]-Format.
 `
 };
 
+// ── Echter, struktureller Fortschritt ──────────────────────
+let currentPct = 0;
+
+function computeRealProgress(type, text) {
+    if (!text) return 0;
+    const has = (s) => text.includes(s);
+    let pct = 0;
+
+    if (type === "quiz") {
+        // Quiz hat fix 5 Fragen → Fragen zählen IST der echte Fortschritt
+        const qs = (text.match(/"q"\s*:/g) || []).length;
+        pct = qs ? Math.min(92, (qs / 5) * 92) : (has("[QUIZ]") ? 8 : 2);
+        if (has("[/QUIZ]")) pct = 100;
+
+    } else if (type === "recipe") {
+        // Meilensteine: Tag → Zutaten → Zubereitung → fertig
+        if (has("[RECIPE]")) pct = 15;
+        if (has('"ingredients"')) pct = Math.max(pct, 45);
+        if (has('"steps"')) pct = Math.max(pct, 72);
+        if (has("[/RECIPE]")) pct = 100;
+
+    } else if (type === "trip") {
+        // Tage zählen; [/TRIP] = sicher fertig
+        const days = (text.match(/"day"\s*:/g) || []).length;
+        pct = days ? Math.min(90, 20 + days * 22) : (has("[TRIP]") ? 10 : 2);
+        if (has("[/TRIP]")) pct = 100;
+
+    } else if (type === "canvas") {
+        // Codezeichen relativ zum üblichen Umfang, </html> = fast fertig
+        const m = text.match(/```[^\n]*\n([\s\S]*)/);
+        pct = m ? Math.min(92, (m[1].length / 6000) * 92) : 5;
+        if (/<\/html>/i.test(text)) pct = Math.max(pct, 88);
+        if ((text.match(/```/g) || []).length >= 2) pct = 100; // Fence geschlossen
+    }
+    return pct;
+}
     
 async function handleSend() {
     const text = userInput.value.trim();
@@ -1475,19 +1459,6 @@ Du bist **Glame Pro** – ein charmanter, intelligenter und lebendiger KI-Assist
 # SPEZIAL-FORMATE (NUR BEI EXPLIZITER ANFRAGE)
 Wenn der Nutzer dich ausdrücklich nach einem der folgenden 3 Dinge fragt, antworte **AUSSCHLIESSLICH** mit dem jeweiligen Code-Block. Schreibe **KEINEN** Begrüßungs- oder Schlusstext davor oder danach!
 
-# PROGRESS-TAGS (LIVE-STATUS)
-Während du eine längere Antwort erstellst (Rezept, Reiseplan, Quiz, Code/App):
-- Beginne die Antwort IMMER mit genau dieser Zeile:
-  (((Aufgabe wird geplant | 5%)))
-- Danach füge nach JEEDEN ca. 10–15 Zeilen genau EINE eigene Zeile ein:
-  (((Was du gerade machst | XX%)))
-- XX steigt stetig: 10, 20, 30 ... 90 (nie springen, nie doppelt).
-- GANZ wichtig bei [QUIZ]/[RECIPE]/[TRIP]: Die Tags stehen VOR dem
-  Format-Tag, zwischen den JSON-Abschnitten oder nach [/XXX] – NIEMALS
-  innerhalb des JSON oder eines Code-Blocks. Ein Tag pro Zeile.
-- Schließe die Antwort NICHT mit einem Tag ab; letzte Erwähnung max. 90%.
-- Nur bei Antworten unter 20 Zeilen: keine Tags.
-
 ### 1. Reiseplanung / Sightseeing-Trip
 *Auslöser: Nutzer fragt explizit nach einer Reiseroute, einem Urlaubsplan oder Sightseeing-Stops.*
 *Regel: Erstelle pro Tag 3–5 Stops. Nutze spezifische englische Suchbegriffe für \`img\` (z.B. "Senso-ji Temple Tokyo" statt nur "temple").*
@@ -1608,66 +1579,14 @@ const decoder = new TextDecoder("utf-8");
 let buffer = "";
 
 
+if (content) {
+    fullReply += content;
 
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
+    const pct = computeRealProgress(builderType, fullReply);
+    if (liveProgress.setProgress) liveProgress.setProgress(pct);
 
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop();
-
-            for (const line of lines) {
-                let l = line.trim();
-                if (!l || l === "data: [DONE]") continue;
-                if (l.startsWith("data:")) l = l.slice(5).trim();
-
-                try {
-                    const json = JSON.parse(l);
-                    const content = json.response ?? json.choices?.[0]?.delta?.content ?? "";
-                    if (content) {
-                        fullReply += content;
-
-                        // KI-Progress-Tags auswerten
-                        const matches = [...fullReply.matchAll(/\(\(\(([^|)]+?)\|\s*(\d{1,3})\s*%\)\)\)/g)];
-                        if (matches.length) {
-                            const last = matches[matches.length - 1];
-                            if (liveProgress.setProgress) {
-                                liveProgress.setProgress(Math.min(99, parseInt(last[2], 10)));
-                                liveProgress.setLabel(last[1].trim());
-                            }
-                        }
-
-                        // Live-Text + Schätz-Balken füttern
-                        if (liveProgress.update) liveProgress.update(fullReply);
-
-                        // Struktur-Fallback: echte Inhaltsfortschritte zählen
-if (!aiControlled && liveProgress.setProgress) {
-    let structPct = 0;
-    if (builderType === "quiz") {
-        const qs = (fullReply.match(/"q"\s*:/g) || []).length;
-        structPct = Math.min(95, 10 + qs * 17);          // 5 Fragen → ~95%
-    } else if (builderType === "recipe") {
-        const ing = (fullReply.match(/^\s*"|\[\s*"/gm) || []).length;
-        const steps = (fullReply.match(/"steps"/i) ? 1 : 0);
-        structPct = Math.min(95, 15 + ing * 4 + steps * 30);
-    } else if (builderType === "trip") {
-        const days = (fullReply.match(/"day"\s*:/g) || []).length;
-        structPct = Math.min(95, 15 + days * 22);
-    } else if (builderType === "canvas") {
-        const lines = (fullReply.match(/```[\s\S]*/) ? fullReply.split("\n").length : 0);
-        structPct = Math.min(95, lines * 2);
-    }
-    if (structPct > 0) liveProgress.setProgress(structPct);
+    chatWindow.scrollTop = chatWindow.scrollHeight;
 }
-
-                        chatWindow.scrollTop = chatWindow.scrollHeight;
-                    }
-                } catch (e) {
-    console.error("Stream-Parse-Fehler:", l, e);  // statt catch {}
-}
-            }
-        }
 
 // Stream fertig → ZUERST Tags entfernen
 fullReply = fullReply
