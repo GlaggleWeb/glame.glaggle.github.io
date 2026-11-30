@@ -878,7 +878,7 @@
 <div id="attach-panel">
     <div class="ap-section">
         <label><i class="fas fa-microchip"></i> Modell</label>
-        <select class="ap-select" onchange="syncToSelect(this, 'model-select'); handleModelChange(); updateSelectionBadges()">
+        <select class="ap-select" onchange="syncToSelect(this, 'model-select'); handleModelChange(); ">
             <option value="@cf/google/gemma-4-26b-a4b-it">⭐ Standard</option>
             <option value="@cf/meta/llama-4-scout-17b-16e-instruct">Llama 4</option>
             <option value="@cf/mistral/mistral-7b-instruct-v0.2-lora">Mistral</option>
@@ -887,7 +887,7 @@
     </div>
     <div class="ap-section">
         <label><i class="fas fa-wand-magic-sparkles"></i> Modus</label>
-        <select class="ap-select" onchange="syncToSelect(this, 'mode-select'); updateSelectionBadges()">
+        <select class="ap-select" onchange="syncToSelect(this, 'mode-select'); ">
             <option value="chat">💬 Chat</option>
             <option value="canvas">🎨 Canvas</option>
             <option value="trip">✈️ Reise</option>
