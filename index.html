@@ -851,12 +851,13 @@
     let allChats = JSON.parse(localStorage.getItem("glame_v4_chats")) || {};
     let currentId = localStorage.getItem("glame_v4_now") || "chat_" + Date.now();
     let isTyping = false;
-    // Live-Progress-Schnittstelle (vom Stream gefüttert, von der Animation genutzt)
 const liveProgress = {
-    update: null,       // setLiveText + Schätz-Balken
-    setProgress: null,  // echte KI-Prozente
-    setLabel: null      // KI-Status-Text statt statischer Steps
+    update: null,
+    setProgress: null,
+    setLabel: null
 };
+let aiControlled = false;   // ← neu: global statt lokal
+let lastLabelTs = 0;        // ← neu: global
 
     // Typewriter Queue-Variablen für Live-Typing
     let typingQueue = "";
@@ -1206,6 +1207,9 @@ async function showBuilderAnimation(bubbleElement, type, isActive) {
         steps: ["Anfrage wird analysiert...", "Antwort wird generiert...", "Fast fertig..."]
     };
 
+    aiControlled = false;   // ← neu: Run zurücksetzen
+lastLabelTs = 0;        // ← neu
+
     // Grundgerüst EINMAL bauen (nicht bei jedem Step neu!)
     bubbleElement.innerHTML = `
         <div class="builder-anim">
@@ -1238,9 +1242,6 @@ async function showBuilderAnimation(bubbleElement, type, isActive) {
     // Erwartete Antwortlängen pro Modus (Basis für Schätz-Fortschritt)
     const targets = { canvas: 6000, trip: 2000, recipe: 1200, quiz: 1500 };
     const targetChars = targets[type] || 800;
-    // statt: let aiControlled = false;
-let aiControlled = false;
-let lastLabelTs = 0;
 
 liveProgress.setLabel = (label) => {
     lastLabelTs = Date.now();
@@ -1260,10 +1261,6 @@ liveProgress.setLabel = (label) => {
     liveProgress.setProgress = (pct) => {
         aiControlled = true;
         progressBar.style.width = pct + "%";
-    };
-
-    liveProgress.setLabel = (label) => {
-        stepEl.textContent = label;
     };
 
     liveProgress.finish = () => {
