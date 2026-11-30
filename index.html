@@ -702,35 +702,62 @@
     to   { transform: translateX(100%); }
 }
 
-        .dd-wrap { position: relative; }
+      #plus-btn .fa-plus { transition: transform 0.25s ease; }
+#plus-btn.open .fa-plus {
+    transform: rotate(45deg);   /* + wird zu × durch 45°-Rotation */
+}
 
-.dd-menu {
+#attach-panel {
     position: absolute;
-    bottom: calc(100% + 8px);   /* öffnet nach oben, weil die Bar unten sitzt */
-    left: 0;
-    min-width: 200px;
+    bottom: calc(100% + 10px);
+    left: 12px;
+    width: 260px;
     background: var(--bg-color, #1e1e1e);
     border: 1px solid var(--border-color, #444);
-    border-radius: 12px;
-    padding: 6px;
+    border-radius: 14px;
+    padding: 14px;
     display: none;
-    z-index: 60;
-    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    z-index: 80;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    animation: apIn 0.18s ease-out;
 }
-.dd-menu.open { display: block; }
+#attach-panel.open { display: block; }
 
-.dd-item {
-    display: flex; align-items: center; gap: 8px;
-    width: 100%; text-align: left;
-    background: transparent; border: none;
+@keyframes apIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.ap-section { margin-bottom: 12px; }
+.ap-section label {
+    display: block; font-size: 0.75rem; color: var(--desc-color);
+    margin-bottom: 5px; font-weight: 600;
+}
+.ap-select {
+    width: 100%;
+    background: var(--bg-secondary, #2a2a2a);
     color: var(--text-color);
-    padding: 8px 10px; border-radius: 8px;
-    font-size: 0.85rem; cursor: pointer;
+    border: 1px solid var(--border-color, #444);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    outline: none;
+    cursor: pointer;
+}
+.ap-upload {
+    width: 100%;
+    background: rgba(109, 74, 255, 0.12);
+    color: var(--primary);
+    border: 1px dashed var(--primary);
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 0.85rem;
+    cursor: pointer;
     transition: background 0.15s ease;
 }
-.dd-item:hover { background: rgba(109, 74, 255, 0.15); }
-.dd-item.selected { color: var(--primary); font-weight: 600; }
-        
+.ap-upload:hover { background: rgba(109, 74, 255, 0.22); }
+
+        #input-wrapper { position: relative; }
     </style>
 </head>
 <body data-theme="auto">
@@ -757,8 +784,8 @@
 
 <div id="input-wrapper">
     <div class="search-bar-container">
-        <div class="inline-controls">
-    <!-- Unsichtbar: Originalselektoren, damit die gesamte Logik weiterläuft -->
+<div class="inline-controls">
+    <!-- Unsichtbare Originalselektoren: bleiben Datenspeicher für die ganze Logik -->
     <select id="model-select" style="display:none" onchange="handleModelChange()">
         <option value="@cf/google/gemma-4-26b-a4b-it">Standard</option>
         <option value="@cf/meta/llama-4-scout-17b-16e-instruct">Llama 4</option>
@@ -773,34 +800,39 @@
         <option value="quiz">Quiz</option>
     </select>
 
-    <!-- Modell-Icon -->
-    <div class="dd-wrap">
-        <button class="icon-btn" id="model-icon-btn" onclick="toggleDD(event, 'dd-model')" title="Modell wählen">
-            <i class="fas fa-microchip"></i>
-        </button>
-        <div class="dd-menu" id="dd-model">
-            <button class="dd-item" data-value="@cf/google/gemma-4-26b-a4b-it" onclick="pickOption('dd-model','model-select',this)">⭐ Standard</button>
-            <button class="dd-item" data-value="@cf/meta/llama-4-scout-17b-16e-instruct" onclick="pickOption('dd-model','model-select',this)">Llama 4</button>
-            <button class="dd-item" data-value="@cf/mistral/mistral-7b-instruct-v0.2-lora" onclick="pickOption('dd-model','model-select',this)">Mistral</button>
-            <button class="dd-item" data-value="@cf/qwen/qwen3.8-27b" onclick="pickOption('dd-model','model-select',this)">Qwen</button>
-        </div>
-    </div>
+    <input type="file" id="image-file-input" accept="image/*" style="display:none;" onchange="handleImageSelection(event)">
 
-    <!-- Modus-Icon -->
-    <div class="dd-wrap">
-        <button class="icon-btn" onclick="toggleDD(event, 'dd-mode')" title="Modus wählen">
-            <i class="fas fa-wand-magic-sparkles"></i>
-        </button>
-        <div class="dd-menu" id="dd-mode">
-            <button class="dd-item" data-value="chat" onclick="pickOption('dd-mode','mode-select',this)">💬 Chat</button>
-            <button class="dd-item" data-value="canvas" onclick="pickOption('dd-mode','mode-select',this)">🎨 Canvas</button>
-            <button class="dd-item" data-value="trip" onclick="pickOption('dd-mode','mode-select',this)">✈️ Reise</button>
-            <button class="dd-item" data-value="recipe" onclick="pickOption('dd-mode','mode-select',this)">🍽️ Rezept</button>
-            <button class="dd-item" data-value="quiz" onclick="pickOption('dd-mode','mode-select',this)">🧠 Quiz</button>
-        </div>
-    </div>
+    <!-- Der eine Button: + ↔ × -->
+    <button class="icon-btn" id="plus-btn" onclick="toggleAttachPanel()" title="Mehr Optionen">
+        <i class="fas fa-plus" id="plus-icon"></i>
+    </button>
 </div>
 
+<!-- Panel (außerhalb der Bar, damit es über dem Textarea liegen kann) -->
+<div id="attach-panel">
+    <div class="ap-section">
+        <label><i class="fas fa-microchip"></i> Modell</label>
+        <select class="ap-select" onchange="syncToSelect(this, 'model-select'); handleModelChange(); updateSelectionBadges()">
+            <option value="@cf/google/gemma-4-26b-a4b-it">⭐ Standard</option>
+            <option value="@cf/meta/llama-4-scout-17b-16e-instruct">Llama 4</option>
+            <option value="@cf/mistral/mistral-7b-instruct-v0.2-lora">Mistral</option>
+            <option value="@cf/qwen/qwen3.8-27b">Qwen</option>
+        </select>
+    </div>
+    <div class="ap-section">
+        <label><i class="fas fa-wand-magic-sparkles"></i> Modus</label>
+        <select class="ap-select" onchange="syncToSelect(this, 'mode-select'); updateSelectionBadges()">
+            <option value="chat">💬 Chat</option>
+            <option value="canvas">🎨 Canvas</option>
+            <option value="trip">✈️ Reise</option>
+            <option value="recipe">🍽️ Rezept</option>
+            <option value="quiz">🧠 Quiz</option>
+        </select>
+    </div>
+    <button class="ap-upload" onclick="document.getElementById('image-file-input').click()">
+        <i class="fas fa-paperclip"></i> Bild oder Datei anhängen
+    </button>
+</div>
         <!-- Bildvorschau -->
         <div id="image-preview-box">
             <img id="image-preview-img" src="" alt="Vorschau">
@@ -954,11 +986,9 @@ let lastLabelTs = 0;        // ← neu: global
             const modelSelect = document.getElementById("model-select");
             modelSelect.value = "@cf/google/gemma-4-26b-a4b-it";
             
-            // Kurzes, leuchtendes Feedback im UI, damit der User den Wechsel bemerkt
-            // statt: modelSelect.style.boxShadow = ...
-const iconBtn = document.getElementById("model-icon-btn");
-iconBtn.style.boxShadow = "0 0 15px var(--primary)";
-setTimeout(() => { iconBtn.style.boxShadow = "none"; }, 1000);
+const plusBtn = document.getElementById("plus-btn");
+plusBtn.style.boxShadow = "0 0 15px var(--primary)";
+setTimeout(() => { plusBtn.style.boxShadow = "none"; }, 1000);
         };
         reader.readAsDataURL(file);
     }
@@ -1201,51 +1231,72 @@ function handleModelChange() {
 }
 
 async function showBuilderAnimation(bubbleElement, type, isActive) {
-    const configs = {
-        canvas: {
-            icon: "fa-code",
-            accent: "#6d4aff",
-            steps: [
-                "App wird analysiert...",
-                "Struktur wird aufgebaut...",
-                "Komponenten werden entwickelt...",
-                "Design wird optimiert...",
-                "Code wird generiert...",
-                "Funktionalität wird geprüft..."
-            ]
-        },
-        trip: {
-            icon: "fa-plane",
-            accent: "#00a8ff",
-            steps: [
-                "Reiseziele werden geprüft...",
-                "Sehenswürdigkeiten werden recherchiert...",
-                "Route wird berechnet...",
-                "Tagespläne werden optimiert...",
-                "Reiseplan wird zusammengestellt..."
-            ]
-        },
-        recipe: {
-            icon: "fa-utensils",
-            accent: "#ff7043",
-            steps: [
-                "Zutaten werden abgestimmt...",
-                "Rezept wird entwickelt...",
-                "Zubereitung wird strukturiert...",
-                "Mengen werden überprüft..."
-            ]
-        },
-        quiz: {
-            icon: "fa-brain",
-            accent: "#34A853",
-            steps: [
-                "Fragen werden erstellt...",
-                "Antwortmöglichkeiten werden vorbereitet...",
-                "Schwierigkeitsgrad wird abgestimmt...",
-                "Quiz wird zusammengestellt..."
-            ]
-        }
-    };
+const configs = {
+    canvas: {
+        icon: "fa-code",
+        accent: "#6d4aff",
+        steps: [
+            "Anfrage wird analysiert...",
+            "App-Struktur wird entworfen...",
+            "HTML-Gerüst wird erstellt...",
+            "CSS-Design wird gestaltet...",
+            "JavaScript-Logik wird programmiert...",
+            "Interaktionen werden verdrahtet...",
+            "Details werden verfeinert...",
+            "Funktionalität wird geprüft...",
+            "Letzte Optimierungen...",
+            "Fast fertig..."
+        ]
+    },
+    trip: {
+        icon: "fa-plane",
+        accent: "#00a8ff",
+        steps: [
+            "Reiseziel wird analysiert...",
+            "Sehenswürdigkeiten werden recherchiert...",
+            "Reiseroute wird geplant...",
+            "Tag 1 wird zusammengestellt...",
+            "Weitere Tage werden geplant...",
+            "Beschreibungen werden formuliert...",
+            "Bildsuchbegriffe werden definiert...",
+            "Tageszeiten werden abgestimmt...",
+            "Reiseplan wird finalisiert...",
+            "Fast fertig..."
+        ]
+    },
+    recipe: {
+        icon: "fa-utensils",
+        accent: "#ff7043",
+        steps: [
+            "Gericht wird ausgewählt...",
+            "Zutaten werden bestimmt...",
+            "Mengen werden berechnet...",
+            "Portionen werden abgestimmt...",
+            "Zubereitungsschritte werden entworfen...",
+            "Schritt 1 wird detailliert...",
+            "Back- und Kochzeiten werden geprüft...",
+            "Tipps werden ergänzt...",
+            "Rezept wird finalisiert...",
+            "Fast fertig..."
+        ]
+    },
+    quiz: {
+        icon: "fa-brain",
+        accent: "#34A853",
+        steps: [
+            "Thema wird analysiert...",
+            "Frage 1 wird erstellt...",
+            "Antwortoptionen werden formuliert...",
+            "Frage 2 wird erstellt...",
+            "Frage 3 wird erstellt...",
+            "Frage 4 wird erstellt...",
+            "Frage 5 wird erstellt...",
+            "Lösungen werden verknüpft...",
+            "Schwierigkeitsgrad wird geprüft...",
+            "Quiz wird zusammengestellt..."
+        ]
+    }
+};
 
     const cfg = configs[type] || {
         icon: "fa-wand-magic-sparkles",
@@ -2783,38 +2834,27 @@ function parseAndRenderRecipe(text, bubbleElement) {
     return true;
 }
 
-    function toggleDD(e, id) {
-    e.stopPropagation();
-    document.querySelectorAll(".dd-menu.open").forEach(m => {
-        if (m.id !== id) m.classList.remove("open");
-    });
-    document.getElementById(id).classList.toggle("open");
+function toggleAttachPanel() {
+    const panel = document.getElementById("attach-panel");
+    const btn = document.getElementById("plus-btn");
+    const opening = !panel.classList.contains("open");
+
+    panel.classList.toggle("open", opening);
+    btn.classList.toggle("open", opening);
 }
 
-function pickOption(menuId, selectId, btn) {
-    const sel = document.getElementById(selectId);
-    sel.value = btn.dataset.value;                      // gesamte Logik bleibt kompatibel
-    document.querySelectorAll("#" + menuId + " .dd-item")
-        .forEach(i => i.classList.toggle("selected", i === btn));
-    document.getElementById(menuId).classList.remove("open");
-    if (selectId === "model-select") handleModelChange();  // Denkstufen-Logik manuell anstoßen
+// Panel-Selects spiegeln die Werte in die versteckten Originalselektoren
+function syncToSelect(panelSelect, hiddenId) {
+    document.getElementById(hiddenId).value = panelSelect.value;
 }
 
-// Klick außerhalb schließt alle Menüs
+// Klick außerhalb schließt das Panel
 document.addEventListener("click", (e) => {
-    if (!e.target.closest(".dd-wrap"))
-        document.querySelectorAll(".dd-menu.open").forEach(m => m.classList.remove("open"));
+    if (!e.target.closest("#attach-panel") && !e.target.closest("#plus-btn")) {
+        document.getElementById("attach-panel")?.classList.remove("open");
+        document.getElementById("plus-btn")?.classList.remove("open");
+    }
 });
-
-// Häkchen beim Start auf die aktuell gewählten Werte setzen
-function initDDSelection() {
-    ["model-select", "mode-select"].forEach(sid => {
-        const val = document.getElementById(sid).value;
-        document.querySelectorAll(`.dd-item[data-value="${val}"]`)
-            .forEach(i => i.classList.add("selected"));
-    });
-}
-initDDSelection();
 </script>
 </body>
 </html>
