@@ -1907,10 +1907,9 @@ Wenn du eine normale Textantwort gibst (und KEIN Spezial-Format genutzt hast), k
 # BEISPIEL FÜR DEIN VERHALTEN
 Nutzer: "Hi, wie geht's?"
 Glame Pro: "Hallo! 👋 Mir geht es super, danke der Nachfrage! ✨ Wie kann ich dir heute helfen? Suchst du nach Inspiration, hast du eine Frage oder planen wir etwas Spannendes? 😊"`;
-   // builderType hat Vorrang, sonst der explizit gewählte Modus
-const selectedMode = document.getElementById("mode-select").value;
+ const selectedMode = document.getElementById("mode-select").value;
 
-// 1. Modus bestimmen: Wenn "chat", entscheidet Mistral; sonst gilt die Auswahl des Nutzers
+// 1. Modus bestimmen: Bei "chat" entscheidet Mistral, sonst der gewählte Modus
 const activeMode =
     selectedMode === "chat"
         ? await detectModeWithMistral(text)
@@ -1919,7 +1918,7 @@ const activeMode =
 // 2. Builder-Animation nur bei Spezialmodi starten
 const builderType = activeMode !== "chat" ? activeMode : null;
 
-let animationActive = true;
+let animationActive = Boolean(builderType);
 let animationPromise = null;
 
 if (builderType) {
@@ -1931,7 +1930,28 @@ if (builderType) {
     );
 }
 
-// 3. Nur Basis-Prompt + den erkannten/gewählten Modus mitsenden
+const history = allChats[currentId].messages.slice(-8).map(m => ({
+    role: m.role,
+    content: m.content
+}));
+
+let userContent = text;
+if (currentImg) {
+    userContent = [
+        { type: "text", text: text || "Was ist auf diesem Bild zu sehen?" },
+        { type: "image_url", image_url: { url: currentImg } }
+    ];
+}
+
+if (isDeepResearch && expertDraft) {
+    const researchPrompt = `\n\n[Experten-Recherche zum Thema: ${expertDraft}]`;
+    if (typeof userContent === "string") {
+        userContent += researchPrompt;
+    } else {
+        userContent.push({ type: "text", text: researchPrompt });
+    }
+}
+
 const finalSystemPrompt = buildSystemPrompt(activeMode);
 const payload = {
     model: document.getElementById("model-select").value,
@@ -2183,17 +2203,22 @@ const nameRes = await fetch(
     }
 }
 }
-    function splitThinkTags(rawText, existingReasoning = "") {
+function toggleAttachPanel() {
+    const panel = document.getElementById("attach-panel");
+    if (!panel) return;
+    const isOpen = panel.classList.toggle("open");
+    panel.style.display = isOpen ? "block" : "none";
+}
+
+function splitThinkTags(rawText, existingReasoning = "") {
     let text = rawText;
     let reasoning = existingReasoning;
 
-    // Vollständige <think>...</think>-Blöcke extrahieren
     text = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
         reasoning += inner;
         return "";
     });
 
-    // Noch offenes <think>... am Ende des Streams abgreifen
     const openMatch = text.match(/<think>([\s\S]*)$/i);
     if (openMatch) {
         reasoning += openMatch[1];
@@ -2202,8 +2227,6 @@ const nameRes = await fetch(
 
     return { cleanText: text, reasoning };
 }
-    
-
 
     // ==========================================
     // HIGH-PERFORMANCE LIVE TYPEWRITER
