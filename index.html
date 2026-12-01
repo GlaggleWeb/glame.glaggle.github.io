@@ -823,6 +823,50 @@
     color: var(--primary);
     text-align: center;
 }
+
+        .thinking-box {
+    margin-bottom: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 0.88rem;
+    overflow: hidden;
+}
+
+.thinking-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    user-select: none;
+    color: #a8b3cf;
+    list-style: none;
+}
+
+.thinking-summary::-webkit-details-marker {
+    display: none;
+}
+
+.thinking-chevron {
+    margin-left: auto;
+    font-size: 0.75rem;
+    transition: transform 0.2s ease;
+}
+
+.thinking-box[open] .thinking-chevron {
+    transform: rotate(180deg);
+}
+
+.thinking-content {
+    padding: 10px 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    color: #9aa4bf;
+    white-space: pre-wrap;
+    line-height: 1.5;
+    max-height: 260px;
+    overflow-y: auto;
+}
         
     </style>
 </head>
@@ -1522,6 +1566,30 @@ function computeRealProgress(type, text) {
     }
     return pct;
 }
+
+function renderReasoningBox(bubbleElement, reasoningText, isThinking) {
+    let box = bubbleElement.querySelector(".thinking-box");
+
+    if (!box) {
+        box = document.createElement("details");
+        box.className = "thinking-box";
+        box.innerHTML = `
+            <summary class="thinking-summary">
+                <i class="fas fa-brain"></i>
+                <span class="thinking-title">Denkt nach...</span>
+                <i class="fas fa-chevron-down thinking-chevron"></i>
+            </summary>
+            <div class="thinking-content"></div>
+        `;
+        bubbleElement.prepend(box);
+    }
+
+    const titleEl = box.querySelector(".thinking-title");
+    const contentEl = box.querySelector(".thinking-content");
+
+    titleEl.textContent = isThinking ? "Denkt nach..." : "Gedankengang anzeigen";
+    contentEl.textContent = reasoningText;
+}
     
 async function handleSend() {
     const text = userInput.value.trim();
@@ -1761,6 +1829,8 @@ const reader = res.body.getReader();
 const decoder = new TextDecoder("utf-8");
 let buffer = "";
 let fullReasoning = "";
+let rawStreamText = "";
+let isCurrentlyThinking = false;
 
 while (true) {
     const { done, value } = await reader.read();
@@ -1779,7 +1849,6 @@ while (true) {
             const json = JSON.parse(l);
             const delta = json.choices?.[0]?.delta || {};
 
-            // 1. Reasoning-Tokens abfangen (je nach Worker-Format)
             const reasoningChunk =
                 delta.reasoning_content ??
                 delta.reasoning ??
@@ -1787,29 +1856,32 @@ while (true) {
                 json.reasoning ??
                 "";
 
-            // 2. Normale Antwort abfangen
-            const content =
+            const contentChunk =
                 json.response ??
                 delta.content ??
                 "";
 
             if (reasoningChunk) {
                 fullReasoning += reasoningChunk;
-                renderReasoningBox(botBubble, fullReasoning, true);
-                chatWindow.scrollTop = chatWindow.scrollHeight;
+                isCurrentlyThinking = true;
             }
 
-            if (content) {
-                fullReply += content;
+            if (contentChunk) {
+                rawStreamText += contentChunk;
+            }
 
-                // Sobald die eigentliche Antwort startet: Status-Text aktualisieren
-                if (fullReasoning) {
-                    renderReasoningBox(botBubble, fullReasoning, false);
-                }
+            const split = splitThinkTags(rawStreamText, fullReasoning);
+            fullReply = split.cleanText;
+            const totalReasoning = split.reasoning;
 
+            // Aktiv am Denken, solange <think> noch nicht geschlossen wurde oder nur Reasoning kommt
+            const hasUnclosedThink = /<think>/i.test(rawStreamText) && !/<\/think>/i.test(rawStreamText);
+            isCurrentlyThinking = Boolean((reasoningChunk || hasUnclosedThink) && !fullReply.trim());
+
+            if (fullReply || totalReasoning) {
+                updateBubbleContent(botBubble, fullReply, totalReasoning, isCurrentlyThinking);
                 const pct = computeRealProgress(builderType, fullReply);
                 if (liveProgress.setProgress) liveProgress.setProgress(pct);
-
                 chatWindow.scrollTop = chatWindow.scrollHeight;
             }
         } catch (e) {
@@ -1953,6 +2025,26 @@ const nameRes = await fetch(
     }
 }
 }
+    function splitThinkTags(rawText, existingReasoning = "") {
+    let text = rawText;
+    let reasoning = existingReasoning;
+
+    // Vollständige <think>...</think>-Blöcke extrahieren
+    text = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+        reasoning += inner;
+        return "";
+    });
+
+    // Noch offenes <think>... am Ende des Streams abgreifen
+    const openMatch = text.match(/<think>([\s\S]*)$/i);
+    if (openMatch) {
+        reasoning += openMatch[1];
+        text = text.slice(0, openMatch.index);
+    }
+
+    return { cleanText: text, reasoning };
+}
+    
 
 
     // ==========================================
@@ -2067,35 +2159,65 @@ const nameRes = await fetch(
     chatWindow.scrollTop = chatWindow.scrollHeight;
     return textDiv;
 }
+function updateBubbleContent(bubble, content, reasoningText = "", isThinking = false) {
+    // Falls reasoningText nicht direkt übergeben wurde, aus einer bereits vorhandenen Box lesen
+    const existingBox = bubble.querySelector(".thinking-box");
+    const existingContent = existingBox?.querySelector(".thinking-content")?.textContent || "";
+    const finalReasoning = reasoningText || existingContent;
 
-    function updateBubbleContent(bubble, content) {
-        bubble.innerHTML = marked.parse(content);
-        
-        if (window.Prism) {
-            Prism.highlightAllUnder(bubble);
-        }
-        
-        bubble.querySelectorAll('pre').forEach(block => {
-            if (block.querySelector('.copy-btn')) return;
+    // 1. Markdown & Code-Highlighting für die eigentliche Antwort setzen
+    bubble.innerHTML = marked.parse(content || "");
 
-            const btn = document.createElement('button');
-            btn.className = 'copy-btn';
-            btn.innerHTML = '<i class="fas fa-copy"></i> Kopieren';
-            
-            btn.onclick = () => {
-                const code = block.querySelector('code').innerText;
-                navigator.clipboard.writeText(code).then(() => {
-                    btn.innerHTML = '<i class="fas fa-check"></i> Kopiert!';
-                    btn.classList.add('copied');
-                    setTimeout(() => {
-                        btn.innerHTML = '<i class="fas fa-copy"></i> Kopieren';
-                        btn.classList.remove('copied');
-                    }, 2000);
-                });
-            };
-            block.appendChild(btn);
-        });
+    if (window.Prism) {
+        Prism.highlightAllUnder(bubble);
     }
+
+    bubble.querySelectorAll("pre").forEach(block => {
+        if (block.querySelector(".copy-btn")) return;
+
+        const btn = document.createElement("button");
+        btn.className = "copy-btn";
+        btn.innerHTML = '<i class="fas fa-copy"></i> Kopieren';
+
+        btn.onclick = () => {
+            const code = block.querySelector("code").innerText;
+            navigator.clipboard.writeText(code).then(() => {
+                btn.innerHTML = '<i class="fas fa-check"></i> Kopiert!';
+                btn.classList.add("copied");
+                setTimeout(() => {
+                    btn.innerHTML = '<i class="fas fa-copy"></i> Kopieren';
+                    btn.classList.remove("copied");
+                }, 2000);
+            });
+        };
+        block.appendChild(btn);
+    });
+
+    // 2. Denk-Box wieder oben einsetzen, damit sie nie verloren geht
+    if (finalReasoning) {
+        let box = existingBox;
+        if (!box) {
+            box = document.createElement("details");
+            box.className = "thinking-box";
+            box.innerHTML = `
+                <summary class="thinking-summary">
+                    <i class="fas fa-brain"></i>
+                    <span class="thinking-title"></span>
+                    <i class="fas fa-chevron-down thinking-chevron"></i>
+                </summary>
+                <div class="thinking-content"></div>
+            `;
+        }
+
+        const titleEl = box.querySelector(".thinking-title");
+        const contentEl = box.querySelector(".thinking-content");
+
+        titleEl.textContent = isThinking ? "Denkt nach..." : "Gedankengang anzeigen";
+        contentEl.textContent = finalReasoning;
+
+        bubble.prepend(box);
+    }
+}
 
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (Speech) {
