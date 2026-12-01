@@ -867,6 +867,33 @@
     max-height: 260px;
     overflow-y: auto;
 }
+        .scroll-bottom-btn {
+    position: fixed; /* oder absolute innerhalb eines position: relative Chat-Wrappers */
+    right: 24px;
+    bottom: 96px;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(30, 32, 42, 0.92);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 30;
+}
+
+.scroll-bottom-btn.visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
         
     </style>
 </head>
@@ -986,6 +1013,9 @@
             <div class="canvas-story-view" id="canvas-story-view" style="display:none;"></div>
         </div>
     </div>
+    <button id="scroll-to-bottom-btn" class="scroll-bottom-btn" type="button" title="Nach unten scrollen" aria-label="Nach unten scrollen">
+    <i class="fas fa-arrow-down"></i>
+</button>
             
         </main>
 
@@ -1896,7 +1926,10 @@ async function handleSend() {
 
                     if (!animationActive && (fullReply || latestReasoning)) {
                         updateBubbleContent(botBubble, fullReply, latestReasoning, isCurrentlyThinking);
-                        chatWindow.scrollTop = chatWindow.scrollHeight;
+                        if (autoScrollEnabled && !botBubble.querySelector(".thinking-box[open]")) {
+    chatWindow.scrollTop = chatWindow.scrollHeight;
+}
+updateScrollBottomButton();
                     }
                 } catch (e) {
                     console.error("Stream-Parse-Fehler:", l, e);
@@ -3099,6 +3132,41 @@ document.addEventListener("click", (e) => {
         document.getElementById("attach-panel")?.classList.remove("open");
         document.getElementById("plus-btn")?.classList.remove("open");
     }
+});
+
+const scrollBottomBtn = document.getElementById("scroll-to-bottom-btn");
+let autoScrollEnabled = true;
+
+function isNearBottom(el, threshold = 120) {
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+}
+
+function updateScrollBottomButton() {
+    if (!scrollBottomBtn || !chatWindow) return;
+    const atBottom = isNearBottom(chatWindow, 120);
+    scrollBottomBtn.classList.toggle("visible", !atBottom);
+}
+
+function scrollToBottom(smooth = true) {
+    if (!chatWindow) return;
+    autoScrollEnabled = true;
+    chatWindow.scrollTo({
+        top: chatWindow.scrollHeight,
+        behavior: smooth ? "smooth" : "auto"
+    });
+    updateScrollBottomButton();
+}
+
+// Reagiert, wenn der Nutzer manuell scrollt
+chatWindow?.addEventListener("scroll", () => {
+    autoScrollEnabled = isNearBottom(chatWindow, 120);
+    updateScrollBottomButton();
+});
+
+// Klick auf den Pfeil scrollt nach unten
+scrollBottomBtn?.addEventListener("click", () => {
+    scrollToBottom(true);
 });
 </script>
 </body>
