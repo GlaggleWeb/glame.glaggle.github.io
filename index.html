@@ -2128,6 +2128,7 @@ updateScrollBottomButton();
         allChats[currentId].messages.push({
             role: "assistant",
             content: fullReply,
+            reasoning: latestReasoning || "",
             canvasData: canvasData ? { type: canvasData.type, language: canvasData.language, content: canvasData.content, title: autoTitle } : null
         });
         allChats[currentId].date = Date.now();
@@ -2272,15 +2273,15 @@ function splitThinkTags(rawText, existingReasoning = "") {
         return container;
     }
 
-   function addMsgUI(role, content, image = null, canvasData = null) {
+function addMsgUI(role, content, image = null, canvasData = null, reasoning = "") {
     const welcome = document.querySelector(".welcome-screen");
-    if(welcome) welcome.remove();
+    if (welcome) welcome.remove();
 
     const container = document.createElement("div");
     container.className = `msg-container ${role}`;
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    
+
     if (image) {
         const imgEl = document.createElement("img");
         imgEl.src = image;
@@ -2293,9 +2294,8 @@ function splitThinkTags(rawText, existingReasoning = "") {
 
     const textDiv = document.createElement("div");
     bubble.appendChild(textDiv);
-    
-    if (content) {
-        // Prüfen ob es ein gespeichertes Spezial-Format ist, BEVOR normal gerendert wird
+
+    if (content || reasoning) {
         if (/\[QUIZ\]/i.test(content)) {
             parseAndRenderQuiz(content, textDiv);
         } else if (/\[TRIP\]/i.test(content)) {
@@ -2303,7 +2303,8 @@ function splitThinkTags(rawText, existingReasoning = "") {
         } else if (/\[RECIPE\]/i.test(content)) {
             parseAndRenderRecipe(content, textDiv);
         } else {
-            updateBubbleContent(textDiv, content);
+            // Gespeicherten Gedankengang standardmäßig zugeklappt (false) mitgeben
+            updateBubbleContent(textDiv, content || "", reasoning || "", false);
         }
     }
 
@@ -2416,8 +2417,7 @@ function updateBubbleContent(bubble, content, reasoningText = "", isThinking = f
   function renderMessages() {
     chatWindow.innerHTML = "";
     const msgs = allChats[currentId].messages || [];
-    msgs.forEach(m => addMsgUI(m.role, m.content, m.image, m.canvasData));
-
+    msgs.forEach(m => addMsgUI(m.role, m.content, m.image, m.canvasData, m.reasoning));
     if (msgs.length === 0) {
         const greetingDiv = document.createElement("div");
         greetingDiv.className = "welcome-screen";
