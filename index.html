@@ -1831,6 +1831,7 @@ let buffer = "";
 let fullReasoning = "";
 let rawStreamText = "";
 let isCurrentlyThinking = false;
+let latestReasoning = "";
 
 while (true) {
     const { done, value } = await reader.read();
@@ -1863,7 +1864,6 @@ while (true) {
 
             if (reasoningChunk) {
                 fullReasoning += reasoningChunk;
-                isCurrentlyThinking = true;
             }
 
             if (contentChunk) {
@@ -1872,16 +1872,21 @@ while (true) {
 
             const split = splitThinkTags(rawStreamText, fullReasoning);
             fullReply = split.cleanText;
-            const totalReasoning = split.reasoning;
+            latestReasoning = split.reasoning;
 
-            // Aktiv am Denken, solange <think> noch nicht geschlossen wurde oder nur Reasoning kommt
-            const hasUnclosedThink = /<think>/i.test(rawStreamText) && !/<\/think>/i.test(rawStreamText);
-            isCurrentlyThinking = Boolean((reasoningChunk || hasUnclosedThink) && !fullReply.trim());
+            const hasUnclosedThink =
+                /<think>/i.test(rawStreamText) && !/<\/think>/i.test(rawStreamText);
+            isCurrentlyThinking = Boolean(
+                (reasoningChunk || hasUnclosedThink) && !fullReply.trim()
+            );
 
-            if (fullReply || totalReasoning) {
-                updateBubbleContent(botBubble, fullReply, totalReasoning, isCurrentlyThinking);
-                const pct = computeRealProgress(builderType, fullReply);
-                if (liveProgress.setProgress) liveProgress.setProgress(pct);
+            // Fortschrittsbalken immer aktualisieren
+            const pct = computeRealProgress(builderType, fullReply);
+            if (liveProgress.setProgress) liveProgress.setProgress(pct);
+
+            // WICHTIG: Solange die Builder-Animation läuft, Bubble NICHT überschreiben!
+            if (!animationActive && (fullReply || latestReasoning)) {
+                updateBubbleContent(botBubble, fullReply, latestReasoning, isCurrentlyThinking);
                 chatWindow.scrollTop = chatWindow.scrollHeight;
             }
         } catch (e) {
@@ -1910,8 +1915,14 @@ if (animBox) {
     animBox.style.transition = "opacity 0.25s ease";
     animBox.style.opacity = "0";
     await new Promise(r => setTimeout(r, 250));
+    animBox.remove();
 }
 botBubble.classList.add("answer-fade-in");
+
+// Falls während der Animation bereits Gedanken gesammelt wurden, Box jetzt zeigen
+if (latestReasoning) {
+    updateBubbleContent(botBubble, fullReply, latestReasoning, false);
+}
 
 if (!fullReply.trim()) {
     loadingIndicator.remove();
