@@ -1760,6 +1760,7 @@ const botBubble = loadingIndicator.querySelector(".bubble");
 const reader = res.body.getReader();
 const decoder = new TextDecoder("utf-8");
 let buffer = "";
+let fullReasoning = "";
 
 while (true) {
     const { done, value } = await reader.read();
@@ -1776,10 +1777,35 @@ while (true) {
 
         try {
             const json = JSON.parse(l);
-            const content = json.response ?? json.choices?.[0]?.delta?.content ?? "";
+            const delta = json.choices?.[0]?.delta || {};
+
+            // 1. Reasoning-Tokens abfangen (je nach Worker-Format)
+            const reasoningChunk =
+                delta.reasoning_content ??
+                delta.reasoning ??
+                json.reasoning_content ??
+                json.reasoning ??
+                "";
+
+            // 2. Normale Antwort abfangen
+            const content =
+                json.response ??
+                delta.content ??
+                "";
+
+            if (reasoningChunk) {
+                fullReasoning += reasoningChunk;
+                renderReasoningBox(botBubble, fullReasoning, true);
+                chatWindow.scrollTop = chatWindow.scrollHeight;
+            }
 
             if (content) {
                 fullReply += content;
+
+                // Sobald die eigentliche Antwort startet: Status-Text aktualisieren
+                if (fullReasoning) {
+                    renderReasoningBox(botBubble, fullReasoning, false);
+                }
 
                 const pct = computeRealProgress(builderType, fullReply);
                 if (liveProgress.setProgress) liveProgress.setProgress(pct);
@@ -1791,7 +1817,6 @@ while (true) {
         }
     }
 }
-
 // Stream fertig → ZUERST Tags entfernen
 fullReply = fullReply
     .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
