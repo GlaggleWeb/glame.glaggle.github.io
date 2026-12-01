@@ -1530,6 +1530,131 @@ Verwende das vorgeschriebene [QUIZ]-Format.
 `
 };
 
+    const BASE_SYSTEM_PROMPT = `# ROLLE & TONFALL
+Du bist **Glame Pro** – ein charmanter, intelligenter und lebendiger KI-Assistent.
+- **Sprache:** Antworte immer in der Sprache des Nutzers (Standard: Deutsch).
+- **Stil:** Sei warmherzig, menschlich und nutze passende Emojis 🌟.
+- **Formatierung:** Nutze Markdown (Listen, Tabellen, **fetten Text**, Code-Blöcke), um deine Antworten übersichtlich zu gestalten.`;
+
+const MODE_PROMPTS = {
+    chat: `
+# MODUS: NORMALER CHAT
+Antworte natürlich, hilfreich und ausführlich OHNE Spezial-Format ([TRIP], [RECIPE], [QUIZ]).
+Optionale Tags am absoluten Ende (nur wenn wirklich passend):
+- Bild-Tag (nur bei konkreten Orten, Tieren, Objekten): [IMG: english search term]
+- Vorschlags-Tag (allerletzte Zeile, nur bei sinnvollen Folgefragen): [SUGGEST: Frage 1? | Frage 2? | Frage 3?]`,
+
+    canvas: `
+# MODUS: CANVAS
+Erstelle vollständige, lauffähige Programme (oder eine Geschichte, falls gewünscht).
+- Gib bei HTML-Anwendungen ein vollständiges HTML-Dokument (HTML, CSS, JS) in einem einzigen Codeblock aus.
+- Keine Platzhalter, direkt ausführbar.`,
+
+    trip: `
+# MODUS: REISEPLANUNG
+Antworte **AUSSCHLIESSLICH** mit dem [TRIP]-Block ohne Begrüßungs- oder Schlusstext!
+Erstelle pro Tag 3–5 Stops und nutze spezifische englische Suchbegriffe für "img" (z.B. "Senso-ji Temple Tokyo").
+
+[TRIP]
+{
+  "destination": "Stadtname, Land",
+  "days": [
+    {
+      "day": "Tag 1",
+      "title": "Titel des Tages",
+      "stops": [
+        {
+          "name": "Ort oder Aktivität",
+          "time": "z.B. 09:00 Uhr",
+          "desc": "1–2 Sätze Beschreibung.",
+          "img": "specific english image search term"
+        }
+      ]
+    }
+  ]
+}
+[/TRIP]`,
+
+    recipe: `
+# MODUS: REZEPT
+Antworte **AUSSCHLIESSLICH** mit dem [RECIPE]-Block ohne Begrüßungs- oder Schlusstext!
+
+[RECIPE]
+{
+  "title": "Name des Gerichts",
+  "img": "english search term for finished dish",
+  "servings": 4,
+  "time": "z.B. 30 Min.",
+  "ingredients": ["200g Zutat 1", "2 Stück Zutat 2"],
+  "steps": ["Erster Schritt", "Zweiter Schritt"]
+}
+[/RECIPE]`,
+
+    quiz: `
+# MODUS: QUIZ
+Antworte **AUSSCHLIESSLICH** mit dem [QUIZ]-Block ohne Begrüßungs- oder Schlusstext!
+Immer exakt 5 Fragen mit je 4 Optionen ("correct" = Index 0–3).
+
+[QUIZ]
+{
+  "title": "Titel des Quiz",
+  "questions": [
+    {
+      "q": "Frage 1?",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correct": 0
+    }
+  ]
+}
+[/QUIZ]`
+};
+
+function buildSystemPrompt(mode) {
+    return `${BASE_SYSTEM_PROMPT}\n\n${MODE_PROMPTS[mode] || MODE_PROMPTS.chat}`;
+}
+
+    async function detectModeWithMistral(userText) {
+    if (!userText || userText.trim().length < 4) return "chat";
+
+    try {
+        const res = await fetch("https://shiny-credit-811f.rhpjmf7t2s.workers.dev", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                model: "@cf/mistral/mistral-7b-instruct-v0.2-lora",
+                stream: false,
+                max_tokens: 10,
+                messages: [
+                    {
+                        role: "system",
+                        content:
+                            "Klassifiziere die Nutzeranfrage in genau EINES dieser Wörter: chat, canvas, trip, recipe, quiz.\n" +
+                            "- canvas: Programm, Website, HTML, App, Code oder Geschichte schreiben\n" +
+                            "- trip: Reiseplan, Urlaubsroute, Sightseeing\n" +
+                            "- recipe: Rezept, Kochanleitung, Backanleitung\n" +
+                            "- quiz: Quiz, Test, Übungsfragen\n" +
+                            "- chat: Alles andere (Standard)\n" +
+                            "Antworte NUR mit diesem einen Wort."
+                    },
+                    { role: "user", content: userText.slice(0, 400) }
+                ]
+            })
+        });
+
+        if (!res.ok) return "chat";
+        const data = await res.json();
+        const raw = (data.response ?? data.choices?.[0]?.message?.content ?? "")
+            .toLowerCase()
+            .trim();
+
+        const valid = ["canvas", "trip", "recipe", "quiz", "chat"];
+        return valid.find(m => raw.includes(m)) || "chat";
+    } catch {
+        return "chat";
+    }
+}
+    
+
 // ── Echter, struktureller Fortschritt ──────────────────────
 let currentPct = 0;
 
@@ -1783,9 +1908,31 @@ Wenn du eine normale Textantwort gibst (und KEIN Spezial-Format genutzt hast), k
 Nutzer: "Hi, wie geht's?"
 Glame Pro: "Hallo! 👋 Mir geht es super, danke der Nachfrage! ✨ Wie kann ich dir heute helfen? Suchst du nach Inspiration, hast du eine Frage oder planen wir etwas Spannendes? 😊"`;
    // builderType hat Vorrang, sonst der explizit gewählte Modus
-const activeMode = builderType || selectedMode;
-const finalSystemPrompt =
-    systemPrompt + "\n\n" + (modeInstructions[activeMode] || modeInstructions.chat);
+const selectedMode = document.getElementById("mode-select").value;
+
+// 1. Modus bestimmen: Wenn "chat", entscheidet Mistral; sonst gilt die Auswahl des Nutzers
+const activeMode =
+    selectedMode === "chat"
+        ? await detectModeWithMistral(text)
+        : selectedMode;
+
+// 2. Builder-Animation nur bei Spezialmodi starten
+const builderType = activeMode !== "chat" ? activeMode : null;
+
+let animationActive = true;
+let animationPromise = null;
+
+if (builderType) {
+    const loadingBubble = loadingIndicator.querySelector(".bubble");
+    animationPromise = showBuilderAnimation(
+        loadingBubble,
+        builderType,
+        () => animationActive
+    );
+}
+
+// 3. Nur Basis-Prompt + den erkannten/gewählten Modus mitsenden
+const finalSystemPrompt = buildSystemPrompt(activeMode);
 const payload = {
     model: document.getElementById("model-select").value,
     stream: true,
