@@ -1292,14 +1292,23 @@ async function confirmLoginLink() {
     // ==========================================
 
 function handleModelChange() {
-    const selectedModel = document.getElementById("model-select").value;
+    const modelSelect = document.getElementById("model-select");
+    const thinkingSection = document.getElementById("thinking-section");
     const thinkingSelect = document.getElementById("thinking-level");
 
-    if (!thinkingSelect) return;   // Crash-Guard
+    if (!modelSelect || !thinkingSection) return; // Crash-Guard
 
+    const selectedModel = modelSelect.value;
     const THINKING_MODELS = ["@cf/qwen/qwen3.8-27b"];
-    const supports = THINKING_MODELS.some(m => selectedModel === m);
-    thinkingSelect.style.display = supports ? "inline-block" : "none";
+    const supports = THINKING_MODELS.includes(selectedModel);
+
+    // Den gesamten Bereich (Label + Select) ein-/ausblenden
+    thinkingSection.style.display = supports ? "" : "none";
+
+    // Optional: falls deaktiviert, auf Standardwert zurücksetzen
+    if (!supports && thinkingSelect) {
+        thinkingSelect.value = "xhigh";
+    }
 }
 
 async function showBuilderAnimation(bubbleElement, type, isActive) {
