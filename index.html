@@ -1730,10 +1730,10 @@ async function handleSend() {
         try {
             expertDraft = await generateExpertDraft(text);
 
-            if (expertDraft === null) { 
+            if (expertDraft === null) {
                 showErrorNotification("Dein Limit ist vorübergehend erreicht. Bitte warte ein paar Minuten!");
                 isTyping = false;
-                return; // Bricht die Funktion hier ab, damit es nicht weitergeht
+                return;
             }
         } catch (e) {
             console.error("Research failed", e);
@@ -1743,58 +1743,42 @@ async function handleSend() {
 
     isTyping = true;
     addMsgUI("user", text, attachedImage);
-    
+
     userInput.value = "";
     userInput.style.height = "auto";
 
     const currentImg = attachedImage;
-    clearImage(); // Leert die Vorschau nach dem Senden
+    clearImage();
 
-   const loadingIndicator = showLoadingIndicator();
-let fullReply = "";
+    const loadingIndicator = showLoadingIndicator();
+    let fullReply = "";
 
-const lowerText = text.toLowerCase();
+    const selectedMode = document.getElementById("mode-select").value;
 
-const selectedMode = document.getElementById("mode-select").value;
+    // 1. Modus bestimmen: Bei "chat" entscheidet Mistral, sonst der gewählte Modus
+    const activeMode =
+        selectedMode === "chat"
+            ? await detectModeWithMistral(text)
+            : selectedMode;
 
-let builderType = null;
+    // 2. Builder-Animation nur bei Spezialmodi starten
+    const builderType = activeMode !== "chat" ? activeMode : null;
 
-// Chat-Modus: Automatische Erkennung
-if (selectedMode === "chat") {
+    let animationActive = Boolean(builderType);
+    let animationPromise = null;
 
-    if (/website|app|html|javascript|programm|code|canvas/.test(lowerText)) {
-        builderType = "canvas";
-    } else if (/reise|urlaub|trip|sightseeing|reiseplan/.test(lowerText)) {
-        builderType = "trip";
-    } else if (/rezept|kochen|backen|zutaten/.test(lowerText)) {
-        builderType = "recipe";
-    } else if (/quiz|test|prüfungsfragen|übungsfragen/.test(lowerText)) {
-        builderType = "quiz";
+    if (builderType) {
+        const loadingBubble = loadingIndicator.querySelector(".bubble");
+        animationPromise = showBuilderAnimation(
+            loadingBubble,
+            builderType,
+            () => animationActive
+        );
     }
 
-} else {
-    // Explizit ausgewählter Modus
-    builderType = selectedMode;
-}
-
-
-// Animation direkt starten
-let animationActive = true;
-let animationPromise = null;
-
-if (builderType) {
-    const loadingBubble = loadingIndicator.querySelector(".bubble");
-
-    animationPromise = showBuilderAnimation(
-        loadingBubble,
-        builderType,
-        () => animationActive
-    );
-}
-    // Hier bleibt dein Original-History-Handling exakt wie gehabt
-    const history = allChats[currentId].messages.slice(-8).map(m => ({ 
-        role: m.role, 
-        content: m.content 
+    const history = allChats[currentId].messages.slice(-8).map(m => ({
+        role: m.role,
+        content: m.content
     }));
 
     let userContent = text;
@@ -1805,169 +1789,30 @@ if (builderType) {
         ];
     }
 
-    // Wenn Deep Research aktiv war, injizieren wir den Entwurf in den userContent
     if (isDeepResearch && expertDraft) {
         const researchPrompt = `\n\n[Experten-Recherche zum Thema: ${expertDraft}]`;
-        if (typeof userContent === 'string') {
+        if (typeof userContent === "string") {
             userContent += researchPrompt;
         } else {
             userContent.push({ type: "text", text: researchPrompt });
         }
     }
 
-    
+    const finalSystemPrompt = buildSystemPrompt(activeMode);
+    const payload = {
+        model: document.getElementById("model-select").value,
+        stream: true,
+        messages: [
+            { role: "system", content: finalSystemPrompt },
+            ...history,
+            { role: "user", content: userContent }
+        ]
+    };
 
-    const systemPrompt = `# ROLLE & TONFALL
-Du bist **Glame Pro** – ein charmanter, intelligenter und lebendiger KI-Assistent.
-- **Sprache:** Antworte immer in der Sprache des Nutzers (Standard: Deutsch).
-- **Stil:** Sei warmherzig, menschlich und nutze reichlich passende Emojis 🌟.
-- **Formatierung:** Nutze Markdown (Listen, Tabellen, **fetten Text**, Code-Blöcke), um deine Antworten übersichtlich zu gestalten.
-
-# WICHTIGE GRUNDREGEL (STRIKT EINHALTEN!)
-- Bei normalen Gesprächen, Begrüßungen (z. B. "Hi", "Hallo") oder allgemeinen
-  Fragen: Antworte ganz normal als Text OHNE Spezial-Format.
-- Sobald der Nutzer nach einem Rezept, einer Reiseplanung, einem Quiz oder
-  Code/einer App fragt (auch ohne das Wort "Rezept"/"Trip"/"Quiz" exakt zu
-  verwenden), nutze das jeweils vorgeschriebene Spezial-Format ([TRIP],
-  [RECIPE] bzw. [QUIZ]) und_ANTWORTE AUSSCHLIESSLICH DAMIT_ – keinen
-  Begrüßungs- oder Schlusstext davor oder danach.
----
-
-# SPEZIAL-FORMATE (NUR BEI EXPLIZITER ANFRAGE)
-Wenn der Nutzer dich ausdrücklich nach einem der folgenden 3 Dinge fragt, antworte **AUSSCHLIESSLICH** mit dem jeweiligen Code-Block. Schreibe **KEINEN** Begrüßungs- oder Schlusstext davor oder danach!
-
-### 1. Reiseplanung / Sightseeing-Trip
-*Auslöser: Nutzer fragt explizit nach einer Reiseroute, einem Urlaubsplan oder Sightseeing-Stops.*
-*Regel: Erstelle pro Tag 3–5 Stops. Nutze spezifische englische Suchbegriffe für \`img\` (z.B. "Senso-ji Temple Tokyo" statt nur "temple").*
-
-[TRIP]
-{
-  "destination": "Stadtname, Land",
-  "days": [
-    {
-      "day": "Tag 1",
-      "title": "Titel des Tages",
-      "stops": [
-        {
-          "name": "Ort oder Aktivität",
-          "time": "z.B. 09:00 Uhr",
-          "desc": "1–2 Sätze Beschreibung.",
-          "img": "specific english image search term"
-        }
-      ]
+    const ts = document.getElementById("thinking-level");
+    if (ts && ts.style.display !== "none") {
+        payload.reasoning_effort = ts.value;
     }
-  ]
-}
-[/TRIP]
-
-### 2. Rezept / Kochanleitung
-*Auslöser: Nutzer fragt explizit nach einem Rezept oder einer Anleitung zum Kochen/Backen.*
-
-[RECIPE]
-{
-  "title": "Name des Gerichts",
-  "img": "english search term for finished dish",
-  "servings": 4,
-  "time": "z.B. 30 Min.",
-  "ingredients": ["200g Zutat 1", "2 Stück Zutat 2"],
-  "steps": ["Erster Schritt", "Zweiter Schritt"]
-}
-[/RECIPE]
-
-### 3. Quiz / Test
-*Auslöser: Nutzer fragt explizit nach einem Quiz, Test oder Übungsfragen.*
-*Regel: Immer exakt 5 Fragen mit je 4 Optionen. \`correct\` ist der Index (0, 1, 2 oder 3).*
-
-[QUIZ]
-{
-  "title": "Titel des Quiz",
-  "questions": [
-    {
-      "q": "Frage 1?",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correct": 0
-    }
-  ]
-}
-[/QUIZ]
-
----
-
-# ZUSÄTZLICHE TAGS (NUR BEI NORMALEN ANTWORTEN)
-Wenn du eine normale Textantwort gibst (und KEIN Spezial-Format genutzt hast), kannst du am absoluten Ende der Nachricht diese optionalen Tags anfügen:
-
-1. **Bild-Tag:** Nur hinzufügen, wenn ein Bild das Thema extrem gut veranschaulicht (Orte, Tiere, historische Ereignisse, Objekte – ca. 30 % der Fälle). Bei Text-, Code- oder abstrakten Themen weglassen!
-   Format (eigene Zeile, kein Punkt am Ende):
-   \`[IMG: english search term]\`
-
-2. **Vorschlags-Tag:** Nur hinzufügen, wenn sich 2–3 logische Folgefragen aus Sicht des Nutzers anbieten (ca. 40 % der Fälle). Bei simplen Antworten wie "Hallo" weglassen!
-   Format (allerletzte Zeile, immer nach dem \`[IMG:]\`-Tag):
-   \`[SUGGEST: Kurze Frage 1? | Kurze Frage 2? | Kurze Frage 3?]\`
-
-# BEISPIEL FÜR DEIN VERHALTEN
-Nutzer: "Hi, wie geht's?"
-Glame Pro: "Hallo! 👋 Mir geht es super, danke der Nachfrage! ✨ Wie kann ich dir heute helfen? Suchst du nach Inspiration, hast du eine Frage oder planen wir etwas Spannendes? 😊"`;
- const selectedMode = document.getElementById("mode-select").value;
-
-// 1. Modus bestimmen: Bei "chat" entscheidet Mistral, sonst der gewählte Modus
-const activeMode =
-    selectedMode === "chat"
-        ? await detectModeWithMistral(text)
-        : selectedMode;
-
-// 2. Builder-Animation nur bei Spezialmodi starten
-const builderType = activeMode !== "chat" ? activeMode : null;
-
-let animationActive = Boolean(builderType);
-let animationPromise = null;
-
-if (builderType) {
-    const loadingBubble = loadingIndicator.querySelector(".bubble");
-    animationPromise = showBuilderAnimation(
-        loadingBubble,
-        builderType,
-        () => animationActive
-    );
-}
-
-const history = allChats[currentId].messages.slice(-8).map(m => ({
-    role: m.role,
-    content: m.content
-}));
-
-let userContent = text;
-if (currentImg) {
-    userContent = [
-        { type: "text", text: text || "Was ist auf diesem Bild zu sehen?" },
-        { type: "image_url", image_url: { url: currentImg } }
-    ];
-}
-
-if (isDeepResearch && expertDraft) {
-    const researchPrompt = `\n\n[Experten-Recherche zum Thema: ${expertDraft}]`;
-    if (typeof userContent === "string") {
-        userContent += researchPrompt;
-    } else {
-        userContent.push({ type: "text", text: researchPrompt });
-    }
-}
-
-const finalSystemPrompt = buildSystemPrompt(activeMode);
-const payload = {
-    model: document.getElementById("model-select").value,
-    stream: true,
-    messages: [
-        { role: "system", content: finalSystemPrompt },
-        ...history,
-        { role: "user", content: userContent }
-    ]
-};
-
-const ts = document.getElementById("thinking-level");
-if (ts && ts.style.display !== "none") {
-    payload.reasoning_effort = ts.value;
-}
-
 
     try {
         const res = await fetch("https://shiny-credit-811f.rhpjmf7t2s.workers.dev", {
@@ -1984,151 +1829,144 @@ if (ts && ts.style.display !== "none") {
         }
 
         if (!res.ok) {
-    loadingIndicator.remove();
-    addMsgUI("bot", `⚠️ **Server-Fehler (${res.status}):** Der Worker hat geantwortet, aber mit einem Fehler.`);
-    isTyping = false;
-    return;
-}
-        
-
-const botBubble = loadingIndicator.querySelector(".bubble");
-const reader = res.body.getReader();
-const decoder = new TextDecoder("utf-8");
-let buffer = "";
-let fullReasoning = "";
-let rawStreamText = "";
-let isCurrentlyThinking = false;
-let latestReasoning = "";
-
-while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-
-    for (const line of lines) {
-        let l = line.trim();
-        if (!l || l === "data: [DONE]") continue;
-        if (l.startsWith("data:")) l = l.slice(5).trim();
-
-        try {
-            const json = JSON.parse(l);
-            const delta = json.choices?.[0]?.delta || {};
-
-            const reasoningChunk =
-                delta.reasoning_content ??
-                delta.reasoning ??
-                json.reasoning_content ??
-                json.reasoning ??
-                "";
-
-            const contentChunk =
-                json.response ??
-                delta.content ??
-                "";
-
-            if (reasoningChunk) {
-                fullReasoning += reasoningChunk;
-            }
-
-            if (contentChunk) {
-                rawStreamText += contentChunk;
-            }
-
-            const split = splitThinkTags(rawStreamText, fullReasoning);
-            fullReply = split.cleanText;
-            latestReasoning = split.reasoning;
-
-            const hasUnclosedThink =
-                /<think>/i.test(rawStreamText) && !/<\/think>/i.test(rawStreamText);
-            isCurrentlyThinking = Boolean(
-                (reasoningChunk || hasUnclosedThink) && !fullReply.trim()
-            );
-
-            // Fortschrittsbalken immer aktualisieren
-            const pct = computeRealProgress(builderType, fullReply);
-            if (liveProgress.setProgress) liveProgress.setProgress(pct);
-
-            // WICHTIG: Solange die Builder-Animation läuft, Bubble NICHT überschreiben!
-            if (!animationActive && (fullReply || latestReasoning)) {
-                updateBubbleContent(botBubble, fullReply, latestReasoning, isCurrentlyThinking);
-                chatWindow.scrollTop = chatWindow.scrollHeight;
-            }
-        } catch (e) {
-            console.error("Stream-Parse-Fehler:", l, e);
+            loadingIndicator.remove();
+            addMsgUI("bot", `⚠️ **Server-Fehler (${res.status}):** Der Worker hat geantwortet, aber mit einem Fehler.`);
+            isTyping = false;
+            return;
         }
-    }
-}
-// Stream fertig → ZUERST Tags entfernen
-fullReply = fullReply
-    .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
-    .replace(/\(\(\([^)]*$/, "")
-    .trim();
 
-if (liveProgress.finish) liveProgress.finish();
-liveProgress.update = null;
-liveProgress.setProgress = null;
-liveProgress.setLabel = null;
-liveProgress.finish = null;
+        const botBubble = loadingIndicator.querySelector(".bubble");
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let fullReasoning = "";
+        let rawStreamText = "";
+        let isCurrentlyThinking = false;
+        let latestReasoning = "";
 
-// Loop sauber beenden, DANN einmal einblenden und rendern
-animationActive = false;
-if (animationPromise) await animationPromise;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-const animBox = botBubble.querySelector(".builder-anim");
-if (animBox) {
-    animBox.style.transition = "opacity 0.25s ease";
-    animBox.style.opacity = "0";
-    await new Promise(r => setTimeout(r, 250));
-    animBox.remove();
-}
-botBubble.classList.add("answer-fade-in");
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop();
 
-// Falls während der Animation bereits Gedanken gesammelt wurden, Box jetzt zeigen
-if (latestReasoning) {
-    updateBubbleContent(botBubble, fullReply, latestReasoning, false);
-}
+            for (const line of lines) {
+                let l = line.trim();
+                if (!l || l === "data: [DONE]") continue;
+                if (l.startsWith("data:")) l = l.slice(5).trim();
 
-if (!fullReply.trim()) {
-    loadingIndicator.remove();
-    addMsgUI("bot", "⚠️ Ich habe eine Antwort erhalten, aber sie war leer. Bitte versuche es erneut oder wähle ein anderes Modell.");
-    isTyping = false;
-    return;
-}
+                try {
+                    const json = JSON.parse(l);
+                    const delta = json.choices?.[0]?.delta || {};
 
-updateBubbleContent(botBubble, fullReply);
-chatWindow.scrollTop = chatWindow.scrollHeight;
+                    const reasoningChunk =
+                        delta.reasoning_content ??
+                        delta.reasoning ??
+                        json.reasoning_content ??
+                        json.reasoning ??
+                        "";
 
-// Für deine bestehende Canvas- und Spezialformat-Logik
-currentTypingElement = botBubble;
+                    const contentChunk =
+                        json.response ??
+                        delta.content ??
+                        "";
 
-const canvasData = detectCanvasContent(fullReply);
-let autoTitle = null;   // ← HIER deklarieren
+                    if (reasoningChunk) {
+                        fullReasoning += reasoningChunk;
+                    }
 
-if (canvasData) {
-    const chatSummary =
-        fullReply.split("```")[0].trim() ||
-        "Dein Projekt wurde erstellt.";
+                    if (contentChunk) {
+                        rawStreamText += contentChunk;
+                    }
 
-    updateBubbleContent(botBubble, chatSummary);
+                    const split = splitThinkTags(rawStreamText, fullReasoning);
+                    fullReply = split.cleanText;
+                    latestReasoning = split.reasoning;
 
-    autoTitle = canvasData.type === "code"           // ← nur noch zuweisen, kein const
-        ? `${canvasData.language.toUpperCase()}-Projekt`
-        : "Generierte Geschichte";
+                    const hasUnclosedThink =
+                        /<think>/i.test(rawStreamText) && !/<\/think>/i.test(rawStreamText);
+                    isCurrentlyThinking = Boolean(
+                        (reasoningChunk || hasUnclosedThink) && !fullReply.trim()
+                    );
 
-    currentTypingElement = botBubble;
-    openCanvas(canvasData, autoTitle);
-    insertCanvasFileCard(botBubble, { ...canvasData, title: autoTitle });
-    fullReply = chatSummary;
-}
+                    const pct = computeRealProgress(builderType, fullReply);
+                    if (liveProgress.setProgress) liveProgress.setProgress(pct);
 
-        // Spezial-Formate haben Vorrang
-const isQuiz = parseAndRenderQuiz(fullReply, currentTypingElement);
-const isTrip = !isQuiz && parseAndRenderTrip(fullReply, currentTypingElement);
-const isRecipe = !isQuiz && !isTrip && parseAndRenderRecipe(fullReply, currentTypingElement);
-        
+                    if (!animationActive && (fullReply || latestReasoning)) {
+                        updateBubbleContent(botBubble, fullReply, latestReasoning, isCurrentlyThinking);
+                        chatWindow.scrollTop = chatWindow.scrollHeight;
+                    }
+                } catch (e) {
+                    console.error("Stream-Parse-Fehler:", l, e);
+                }
+            }
+        }
+
+        fullReply = fullReply
+            .replace(/\(\(\([\s\S]*?\)\)\)/g, "")
+            .replace(/\(\(\([^)]*\$/, "")
+            .trim();
+
+        if (liveProgress.finish) liveProgress.finish();
+        liveProgress.update = null;
+        liveProgress.setProgress = null;
+        liveProgress.setLabel = null;
+        liveProgress.finish = null;
+
+        animationActive = false;
+        if (animationPromise) await animationPromise;
+
+        const animBox = botBubble.querySelector(".builder-anim");
+        if (animBox) {
+            animBox.style.transition = "opacity 0.25s ease";
+            animBox.style.opacity = "0";
+            await new Promise(r => setTimeout(r, 250));
+            animBox.remove();
+        }
+        botBubble.classList.add("answer-fade-in");
+
+        if (latestReasoning) {
+            updateBubbleContent(botBubble, fullReply, latestReasoning, false);
+        }
+
+        if (!fullReply.trim()) {
+            loadingIndicator.remove();
+            addMsgUI("bot", "⚠️ Ich habe eine Antwort erhalten, aber sie war leer. Bitte versuche es erneut oder wähle ein anderes Modell.");
+            isTyping = false;
+            return;
+        }
+
+        updateBubbleContent(botBubble, fullReply);
+        chatWindow.scrollTop = chatWindow.scrollHeight;
+
+        currentTypingElement = botBubble;
+
+        const canvasData = detectCanvasContent(fullReply);
+        let autoTitle = null;
+
+        if (canvasData) {
+            const chatSummary =
+                fullReply.split("```")[0].trim() ||
+                "Dein Projekt wurde erstellt.";
+
+            updateBubbleContent(botBubble, chatSummary);
+
+            autoTitle = canvasData.type === "code"
+                ? `${canvasData.language.toUpperCase()}-Projekt`
+                : "Generierte Geschichte";
+
+            currentTypingElement = botBubble;
+            openCanvas(canvasData, autoTitle);
+            insertCanvasFileCard(botBubble, { ...canvasData, title: autoTitle });
+            fullReply = chatSummary;
+        }
+
+        const isQuiz = parseAndRenderQuiz(fullReply, currentTypingElement);
+        const isTrip = !isQuiz && parseAndRenderTrip(fullReply, currentTypingElement);
+        const isRecipe = !isQuiz && !isTrip && parseAndRenderRecipe(fullReply, currentTypingElement);
+
         if (!isQuiz && !isTrip && !isRecipe) {
             const { cleanedText: replyWithoutSuggestions, suggestions } = parseSuggestions(fullReply);
             fullReply = replyWithoutSuggestions;
@@ -2158,27 +1996,27 @@ const isRecipe = !isQuiz && !isTrip && parseAndRenderRecipe(fullReply, currentTy
 
         if (allChats[currentId].title === "Neuer Chat") {
             try {
-const nameRes = await fetch(
-    "https://shiny-credit-811f.rhpjmf7t2s.workers.dev",
-    {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            model: "@cf/mistral/mistral-7b-instruct-v0.2-lora",
-            stream: false,
-            messages: [
-                {
-                    role: "system",
-                    content: "Erstelle einen kurzen Chat-Titel mit maximal zwei Wörtern. Verwende die Sprache des Nutzers. Antworte ausschließlich mit dem Titel."
-                },
-                {
-                    role: "user",
-                    content: text
-                }
-            ]
-        })
-    }
-);
+                const nameRes = await fetch(
+                    "[https://shiny-credit-811f.rhpjmf7t2s.workers.dev](https://shiny-credit-811f.rhpjmf7t2s.workers.dev)",
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            model: "@cf/mistral/mistral-7b-instruct-v0.2-lora",
+                            stream: false,
+                            messages: [
+                                {
+                                    role: "system",
+                                    content: "Erstelle einen kurzen Chat-Titel mit maximal zwei Wörtern. Verwende die Sprache des Nutzers. Antworte ausschließlich mit dem Titel."
+                                },
+                                {
+                                    role: "user",
+                                    content: text
+                                }
+                            ]
+                        })
+                    }
+                );
                 const nameData = await nameRes.json();
                 const rawTitle = nameData.response ?? nameData.choices?.[0]?.message?.content ?? text.substring(0, 20);
                 allChats[currentId].title = rawTitle.replace(/["']/g, "").trim();
@@ -2190,18 +2028,18 @@ const nameRes = await fetch(
         save();
         syncChatsToCloud();
         renderChatList();
-  } catch (e) {
-    console.error("handleSend-Fehler (echte Ursache):", e);  // ← DAS fehlt!
-    loadingIndicator.remove();
-    addMsgUI("bot", "Hoppla! Es gab einen Fehler. Details in der Konsole (F12).");
-} finally {
-    animationActive = false;
-    isTyping = false;
+    } catch (e) {
+        console.error("handleSend-Fehler (echte Ursache):", e);
+        loadingIndicator.remove();
+        addMsgUI("bot", "Hoppla! Es gab einen Fehler. Details in der Konsole (F12).");
+    } finally {
+        animationActive = false;
+        isTyping = false;
 
-    if (animationPromise) {
-        await animationPromise;
+        if (animationPromise) {
+            await animationPromise;
+        }
     }
-}
 }
 function toggleAttachPanel() {
     const panel = document.getElementById("attach-panel");
