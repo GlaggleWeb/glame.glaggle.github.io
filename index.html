@@ -894,7 +894,68 @@
     pointer-events: auto;
     transform: translateY(0);
 }
-        
+
+.thinking-box {
+    margin-bottom: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 0.88rem;
+    overflow: hidden;
+}
+
+.thinking-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 14px;
+    min-height: 42px;
+    border: none;
+    background: transparent;
+    color: #b8c4e0;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+}
+
+.thinking-toggle:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.thinking-toggle i {
+    pointer-events: none;
+}
+
+.thinking-title {
+    pointer-events: none;
+}
+
+.thinking-chevron {
+    margin-left: auto;
+    font-size: 0.8rem;
+    transition: transform 0.2s ease;
+}
+
+.thinking-box.is-open .thinking-chevron {
+    transform: rotate(180deg);
+}
+
+.thinking-content {
+    display: none;
+    padding: 10px 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    color: #9aa4bf;
+    white-space: pre-wrap;
+    line-height: 1.5;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.thinking-box.is-open .thinking-content {
+    display: block;
+}
     </style>
 </head>
 <body data-theme="auto">
@@ -2256,12 +2317,14 @@ function splitThinkTags(rawText, existingReasoning = "") {
     return textDiv;
 }
 function updateBubbleContent(bubble, content, reasoningText = "", isThinking = false) {
-    // Falls reasoningText nicht direkt übergeben wurde, aus einer bereits vorhandenen Box lesen
     const existingBox = bubble.querySelector(".thinking-box");
-    const existingContent = existingBox?.querySelector(".thinking-content")?.textContent || "";
+    const existingContent =
+        existingBox?.querySelector(".thinking-content")?.textContent || "";
     const finalReasoning = reasoningText || existingContent;
 
-    // 1. Markdown & Code-Highlighting für die eigentliche Antwort setzen
+    // Öffnungszustand vor dem Neu-Rendern merken
+    const wasOpen = existingBox?.classList.contains("is-open") || false;
+
     bubble.innerHTML = marked.parse(content || "");
 
     if (window.Prism) {
@@ -2272,10 +2335,12 @@ function updateBubbleContent(bubble, content, reasoningText = "", isThinking = f
         if (block.querySelector(".copy-btn")) return;
 
         const btn = document.createElement("button");
+        btn.type = "button";
         btn.className = "copy-btn";
         btn.innerHTML = '<i class="fas fa-copy"></i> Kopieren';
 
-        btn.onclick = () => {
+        btn.onclick = (e) => {
+            e.stopPropagation();
             const code = block.querySelector("code").innerText;
             navigator.clipboard.writeText(code).then(() => {
                 btn.innerHTML = '<i class="fas fa-check"></i> Kopiert!';
@@ -2289,27 +2354,41 @@ function updateBubbleContent(bubble, content, reasoningText = "", isThinking = f
         block.appendChild(btn);
     });
 
-    // 2. Denk-Box wieder oben einsetzen, damit sie nie verloren geht
     if (finalReasoning) {
         let box = existingBox;
         if (!box) {
-            box = document.createElement("details");
+            box = document.createElement("div");
             box.className = "thinking-box";
             box.innerHTML = `
-                <summary class="thinking-summary">
+                <button type="button" class="thinking-toggle" aria-expanded="false">
                     <i class="fas fa-brain"></i>
                     <span class="thinking-title"></span>
                     <i class="fas fa-chevron-down thinking-chevron"></i>
-                </summary>
+                </button>
                 <div class="thinking-content"></div>
             `;
+
+            const toggleBtn = box.querySelector(".thinking-toggle");
+            toggleBtn.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const nextOpen = !box.classList.contains("is-open");
+                box.classList.toggle("is-open", nextOpen);
+                toggleBtn.setAttribute("aria-expanded", String(nextOpen));
+            });
         }
 
+        const toggleBtn = box.querySelector(".thinking-toggle");
         const titleEl = box.querySelector(".thinking-title");
         const contentEl = box.querySelector(".thinking-content");
 
         titleEl.textContent = isThinking ? "Denkt nach..." : "Gedankengang anzeigen";
-        contentEl.textContent = finalReasoning;
+        if (contentEl.textContent !== finalReasoning) {
+            contentEl.textContent = finalReasoning;
+        }
+
+        box.classList.toggle("is-open", wasOpen);
+        toggleBtn.setAttribute("aria-expanded", String(wasOpen));
 
         bubble.prepend(box);
     }
