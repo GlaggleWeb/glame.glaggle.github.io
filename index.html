@@ -1114,28 +1114,40 @@ let lastLabelTs = 0;        // ← neu: global
     // ==========================================
     // BILD-SELEKTIONS-SYSTEM & AUTO MODEL SWITCH
     // ==========================================
-    function handleImageSelection(event) {
-        const file = event.target.files[0];
-        if (!file) return;
+   async function handleImageSelection(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            attachedImage = e.target.result;
-            const previewBox = document.getElementById("image-preview-box");
-            const previewImg = document.getElementById("image-preview-img");
-            previewImg.src = attachedImage;
-            previewBox.style.display = "flex";
+    try {
+        // Bild vor dem Speichern verkleinern und komprimieren
+        attachedImage = await compressImageFile(file, 512, 0.6);
 
-            // AUTO-SWITCH ZU LLAMA 4 SCOUT WENN BILD HINZUGEFÜGT WIRD
-            const modelSelect = document.getElementById("model-select");
+        const previewBox = document.getElementById("image-preview-box");
+        const previewImg = document.getElementById("image-preview-img");
+        if (previewImg) previewImg.src = attachedImage;
+        if (previewBox) previewBox.style.display = "flex";
+
+        // Auto-Switch auf Vision-Modell (Gemma 4) + Reasoning-Feld syncen
+        const modelSelect = document.getElementById("model-select");
+        if (modelSelect) {
             modelSelect.value = "@cf/google/gemma-4-26b-a4b-it";
-            
-const plusBtn = document.getElementById("plus-btn");
-plusBtn.style.boxShadow = "0 0 15px var(--primary)";
-setTimeout(() => { plusBtn.style.boxShadow = "none"; }, 1000);
-        };
-        reader.readAsDataURL(file);
+            if (typeof handleModelChange === "function") {
+                handleModelChange();
+            }
+        }
+
+        const plusBtn = document.getElementById("plus-btn");
+        if (plusBtn) {
+            plusBtn.style.boxShadow = "0 0 15px var(--primary)";
+            setTimeout(() => {
+                plusBtn.style.boxShadow = "none";
+            }, 1000);
+        }
+    } catch (err) {
+        console.error("Bildkomprimierung fehlgeschlagen:", err);
+        showErrorNotification("Das Bild konnte nicht verarbeitet werden.");
     }
+}
 
     function clearImage() {
         attachedImage = null;
@@ -1143,6 +1155,38 @@ setTimeout(() => { plusBtn.style.boxShadow = "none"; }, 1000);
         document.getElementById("image-preview-box").style.display = "none";
     }
 
+    async function compressImageFile(file, maxSize = 512, quality = 0.6) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+                let { width, height } = img;
+
+                if (width > height && width > maxSize) {
+                    height = Math.round((height * maxSize) / width);
+                    width = maxSize;
+                } else if (height >= width && height > maxSize) {
+                    width = Math.round((width * maxSize) / height);
+                    height = maxSize;
+                }
+
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0, width, height);
+
+                resolve(canvas.toDataURL("image/jpeg", quality));
+            };
+            img.onerror = reject;
+            img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+    
     // ==========================================
     // AUTH LOGIC & SYNC (FIXED LOGIN ORDER)
     // ==========================================
