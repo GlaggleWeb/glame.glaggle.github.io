@@ -1652,10 +1652,10 @@ function showModelFogSweep(fromModel, toModel) {
 
     document.body.appendChild(overlay);
 
-    // Nach Abschluss der 1.5s Animation sauber entfernen
+    // Nach Abschluss der 5s Animation sauber entfernen
     setTimeout(() => {
         if (overlay.isConnected) overlay.remove();
-    }, 3020);
+    }, 5020);
 }
     
 
