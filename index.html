@@ -957,85 +957,103 @@
     display: block;
 }
 
-/* --- MODEL SWITCH BANNER (GLAME DESIGN) --- */
-.model-switch-banner {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 16px;
-    margin: 2px 0 6px 0;
-    border-radius: var(--radius-pill);
-    background: var(--card-bg);
-    border: 1px solid var(--card-border);
-    box-shadow: var(--shadow-sm);
-    font-size: 0.85rem;
-    color: var(--desc-color);
-    position: relative;
-    overflow: hidden;
-    align-self: flex-start;
-    animation: modelSwitchPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* Feiner Glame-Farbverlauf am unteren Rand */
-.model-switch-banner::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2.5px;
-    background: var(--glaggle-gradient);
-    transform: scaleX(0);
-    transform-origin: left;
-    animation: switchLineSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.model-switch-icon {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    display: inline-flex;
+/* --- BLAUER NEBEL-SWEEP BEI MODELLWECHSEL --- */
+.glame-fog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    pointer-events: none;
+    display: flex;
     align-items: center;
     justify-content: center;
-    color: white;
-    background: var(--primary);
-    font-size: 0.75rem;
-    flex-shrink: 0;
-    animation: iconSpinPulse 0.7s ease;
-}
-
-.model-switch-text strong {
-    color: var(--text-color);
-    font-weight: 700;
-}
-
-.model-switch-banner.fade-out {
+    padding: 24px;
+    background: linear-gradient(
+        90deg,
+        rgba(0, 127, 255, 0.08) 0%,
+        rgba(0, 127, 255, 0.34) 30%,
+        rgba(66, 133, 244, 0.42) 50%,
+        rgba(0, 127, 255, 0.34) 70%,
+        rgba(0, 127, 255, 0.08) 100%
+    );
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    transition: opacity 0.35s ease, transform 0.35s ease;
+    transform: translateX(-100%);
+    animation: glameFogSweep 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-@keyframes modelSwitchPop {
+.glame-fog-content {
+    text-align: center;
+    max-width: 680px;
+    padding: 28px 38px;
+    border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(0, 127, 255, 0.35);
+    box-shadow: 0 20px 60px rgba(0, 127, 255, 0.35);
+    color: #0b2545;
+}
+
+[data-theme="dark"] .glame-fog-content {
+    background: rgba(32, 33, 36, 0.85);
+    color: #e8eaed;
+    border-color: rgba(0, 127, 255, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .glame-fog-content {
+        background: rgba(32, 33, 36, 0.85);
+        color: #e8eaed;
+        border-color: rgba(0, 127, 255, 0.5);
+    }
+}
+
+.glame-fog-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--primary);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+}
+
+.glame-fog-title {
+    font-size: clamp(1.4rem, 3vw, 2.1rem);
+    font-weight: 800;
+    line-height: 1.3;
+    background: linear-gradient(135deg, #007FFF, #4285F4);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.glame-fog-sub {
+    margin-top: 8px;
+    font-size: 1rem;
+    opacity: 0.85;
+}
+
+@keyframes glameFogSweep {
+    /* Von links einfahren */
     0% {
         opacity: 0;
-        transform: translateY(10px) scale(0.92);
+        transform: translateX(-100%);
     }
-    100% {
+    /* Kurz stehen bleiben, damit der Text gut lesbar ist */
+    22% {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateX(0%);
     }
-}
-
-@keyframes switchLineSweep {
-    0% { transform: scaleX(0); opacity: 0.4; }
-    60% { transform: scaleX(1); opacity: 1; }
-    100% { transform: scaleX(1); opacity: 0.85; }
-}
-
-@keyframes iconSpinPulse {
-    0% { transform: rotate(-35deg) scale(0.8); }
-    60% { transform: rotate(12deg) scale(1.12); }
-    100% { transform: rotate(0deg) scale(1); }
+    76% {
+        opacity: 1;
+        transform: translateX(0%);
+    }
+    /* Nach rechts hinausgleiten */
+    100% {
+        opacity: 0;
+        transform: translateX(100%);
+    }
 }
     </style>
 </head>
@@ -1578,13 +1596,23 @@ function resolveActiveModel(activeMode, currentSelectedModel) {
 }
 
 function setModelSelectValue(modelId) {
+    // 1. Haupt-Select aktualisieren
     const modelSelect = document.getElementById("model-select");
-    if (!modelSelect) return;
-    const exists = Array.from(modelSelect.options).some(opt => opt.value === modelId);
-    if (exists && modelSelect.value !== modelId) {
-        modelSelect.value = modelId;
-        handleModelChange();
+    if (modelSelect) {
+        const exists = Array.from(modelSelect.options).some(opt => opt.value === modelId);
+        if (exists && modelSelect.value !== modelId) {
+            modelSelect.value = modelId;
+            handleModelChange();
+        }
     }
+
+    // 2. Zweites Select im Attach-Panel (.ap-select) mitsynchronisieren
+    document.querySelectorAll("select.ap-select").forEach(sel => {
+        const hasModelOption = Array.from(sel.options).some(opt => opt.value === modelId);
+        if (hasModelOption && sel.value !== modelId) {
+            sel.value = modelId;
+        }
+    });
 }
 
 function getFriendlyModelName(modelId) {
@@ -1597,31 +1625,37 @@ function getFriendlyModelName(modelId) {
     return names[modelId] || modelId;
 }
 
-function showModelSwitchAnimation(targetContainer, fromModel, toModel, autoHideMs = 4500) {
-    if (!targetContainer || !fromModel || !toModel || fromModel === toModel) return;
+function showModelFogSweep(fromModel, toModel) {
+    if (!fromModel || !toModel || fromModel === toModel) return;
+
+    // Falls noch ein Overlay aktiv ist, vorher entfernen
+    document.querySelectorAll(".glame-fog-overlay").forEach(el => el.remove());
 
     const fromName = getFriendlyModelName(fromModel);
     const toName = getFriendlyModelName(toModel);
 
-    const banner = document.createElement("div");
-    banner.className = "model-switch-banner";
-    banner.innerHTML = `
-        <span class="model-switch-icon"><i class="fas fa-wand-magic-sparkles"></i></span>
-        <span class="model-switch-text">
-            Wir haben das Modell von <strong>${fromName}</strong> zu <strong>${toName}</strong> gewechselt, um dein Erlebnis zu verfeinern.
-        </span>
+    const overlay = document.createElement("div");
+    overlay.className = "glame-fog-overlay";
+    overlay.innerHTML = `
+        <div class="glame-fog-content">
+            <div class="glame-fog-badge">
+                <i class="fas fa-wand-magic-sparkles"></i> Intelligenter Modellwechsel
+            </div>
+            <div class="glame-fog-title">
+                Wir haben auf ${toName} gewechselt
+            </div>
+            <div class="glame-fog-sub">
+                Von ${fromName} optimiert, um dein Erlebnis zu verfeinern.
+            </div>
+        </div>
     `;
 
-    // Direkt über der Bot-Bubble bzw. im Loading-Element einsetzen
-    targetContainer.prepend(banner);
+    document.body.appendChild(overlay);
 
-    if (autoHideMs > 0) {
-        setTimeout(() => {
-            if (!banner.isConnected) return;
-            banner.classList.add("fade-out");
-            setTimeout(() => banner.remove(), 360);
-        }, autoHideMs);
-    }
+    // Nach Abschluss der 1.5s Animation sauber entfernen
+    setTimeout(() => {
+        if (overlay.isConnected) overlay.remove();
+    }, 1520);
 }
     
 
@@ -2073,12 +2107,11 @@ const selectedMode = document.getElementById("mode-select").value;
             : selectedMode;
 
 // 2. Modell bestimmen (kein Wechsel, wenn bereits Gemma 4 oder Qwen im Special Mode)
-    const activeModel = resolveActiveModel(activeMode, rawSelectedModel);
-    setModelSelectValue(activeModel);
+const activeModel = resolveActiveModel(activeMode, rawSelectedModel);
 
-    // Animation anzeigen, falls tatsächlich gewechselt wurde
     if (rawSelectedModel !== activeModel) {
-        showModelSwitchAnimation(loadingIndicator, rawSelectedModel, activeModel);
+        setModelSelectValue(activeModel);
+        showModelFogSweep(rawSelectedModel, activeModel);
     }
 
     // 3. Builder-Animation nur bei Spezialmodi starten
