@@ -1466,6 +1466,61 @@ async function confirmLoginLink() {
     // CHAT ENGINE, TYPEWRITER EFFECT & UI
     // ==========================================
 
+const MODEL_LLAMA_4 = "@cf/meta/llama-4-scout-17b-16e-instruct";
+const MODEL_GEMMA_4 = "@cf/google/gemma-4-26b-a4b-it";
+const MODEL_MISTRAL = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
+const MODEL_QWEN    = "@cf/qwen/qwen3.8-27b";
+
+const SPECIAL_MODES = ["canvas", "trip", "recipe", "quiz"];
+const SHORT_PROMPT_MODELS = [MODEL_LLAMA_4, MODEL_MISTRAL];
+const KEEP_IN_SPECIAL_MODELS = [MODEL_GEMMA_4, MODEL_QWEN];
+
+function resolveActiveModel(activeMode, currentSelectedModel) {
+    const isSpecial = SPECIAL_MODES.includes(activeMode);
+
+    if (!isSpecial) {
+        // Im normalen Chat: Falls bisher Gemma 4 oder Qwen aktiv war, auf Llama 4 zurücksetzen,
+        // damit Llama 4 wieder Standard ist (außer der Nutzer hat bewusst Mistral gewählt)
+        if (KEEP_IN_SPECIAL_MODELS.includes(currentSelectedModel)) {
+            return MODEL_LLAMA_4;
+        }
+        return currentSelectedModel || MODEL_LLAMA_4;
+    }
+
+    // Bei Special Modes: Wenn schon Gemma 4 oder Qwen gewählt ist -> kein Wechsel
+    if (KEEP_IN_SPECIAL_MODELS.includes(currentSelectedModel)) {
+        return currentSelectedModel;
+    }
+
+    // Sonst (z. B. Llama 4 oder Mistral) -> automatisch auf Gemma 4 wechseln
+    return MODEL_GEMMA_4;
+}
+
+function setModelSelectValue(modelId) {
+    const modelSelect = document.getElementById("model-select");
+    if (!modelSelect) return;
+    const exists = Array.from(modelSelect.options).some(opt => opt.value === modelId);
+    if (exists && modelSelect.value !== modelId) {
+        modelSelect.value = modelId;
+        handleModelChange();
+    }
+}
+
+const SHORT_CHAT_PROMPT = `
+# MODUS: NORMALER CHAT
+Antworte natürlich, hilfreich und ausführlich OHNE Spezial-Format ([TRIP], [RECIPE], [QUIZ]).
+Wenn der Nutzer nach einem speziellen Format wie Reiseplan, Rezept, Quiz oder Code/Canvas fragt, erkläre kurz und freundlich, dass dafür der jeweilige Spezialmodus bzw. das passende Modell genutzt wird.
+
+Optionale Tags am absoluten Ende (nur wenn wirklich passend):
+- Bild-Tag (nur bei konkreten Orten, Tieren, Objekten): [IMG: english search term]
+- Vorschlags-Tag (allerletzte Zeile, nur bei sinnvollen Folgefragen die der Nutzer als nächstes stellen könnte): [SUGGEST: Frage 1? | Frage 2? | Frage 3?]`;
+
+function buildSystemPrompt(mode, modelId) {
+    if (mode === "chat" && SHORT_PROMPT_MODELS.includes(modelId)) {
+        return `${BASE_SYSTEM_PROMPT}\n\n${SHORT_CHAT_PROMPT}`;
+    }
+    return `${BASE_SYSTEM_PROMPT}\n\n${MODE_PROMPTS[mode] || SHORT_CHAT_PROMPT}`;
+}
 function handleModelChange() {
     const modelSelect = document.getElementById("model-select");
     const thinkingSection = document.getElementById("thinking-section");
@@ -1888,16 +1943,22 @@ async function handleSend() {
     const loadingIndicator = showLoadingIndicator();
     let fullReply = "";
 
-    const selectedMode = document.getElementById("mode-select").value;
+const selectedMode = document.getElementById("mode-select").value;
+    const modelSelectEl = document.getElementById("model-select");
+    const rawSelectedModel = modelSelectEl ? modelSelectEl.value : MODEL_LLAMA_4;
 
-    // 1. Modus bestimmen: Bei "chat" entscheidet Mistral, sonst der gewählte Modus
+    // 1. Modus bestimmen (manuell gewählter Spezialmodus oder Erkennung)
     const activeMode =
         selectedMode === "chat"
             ? await detectModeWithMistral(text)
             : selectedMode;
 
-    // 2. Builder-Animation nur bei Spezialmodi starten
-    const builderType = activeMode !== "chat" ? activeMode : null;
+    // 2. Modell bestimmen (kein Wechsel, wenn bereits Gemma 4 oder Qwen im Special Mode)
+    const activeModel = resolveActiveModel(activeMode, rawSelectedModel);
+    setModelSelectValue(activeModel);
+
+    // 3. Builder-Animation nur bei Spezialmodi starten
+    const builderType = SPECIAL_MODES.includes(activeMode) ? activeMode : null;
 
     let animationActive = Boolean(builderType);
     let animationPromise = null;
@@ -1933,9 +1994,9 @@ async function handleSend() {
         }
     }
 
-    const finalSystemPrompt = buildSystemPrompt(activeMode);
+const finalSystemPrompt = buildSystemPrompt(activeMode, activeModel);
     const payload = {
-        model: document.getElementById("model-select").value,
+        model: activeModel,
         stream: true,
         messages: [
             { role: "system", content: finalSystemPrompt },
@@ -3291,6 +3352,10 @@ chatWindow?.addEventListener("scroll", () => {
 scrollBottomBtn?.addEventListener("click", () => {
     scrollToBottom(true);
 });
+
+setModelSelectValue(MODEL_LLAMA_4);
+handleModelChange();
+    
 </script>
 </body>
 </html>
