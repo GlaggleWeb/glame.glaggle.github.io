@@ -956,6 +956,87 @@
 .thinking-box.is-open .thinking-content {
     display: block;
 }
+
+/* --- MODEL SWITCH BANNER (GLAME DESIGN) --- */
+.model-switch-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+    margin: 2px 0 6px 0;
+    border-radius: var(--radius-pill);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--shadow-sm);
+    font-size: 0.85rem;
+    color: var(--desc-color);
+    position: relative;
+    overflow: hidden;
+    align-self: flex-start;
+    animation: modelSwitchPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Feiner Glame-Farbverlauf am unteren Rand */
+.model-switch-banner::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--glaggle-gradient);
+    transform: scaleX(0);
+    transform-origin: left;
+    animation: switchLineSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.model-switch-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    background: var(--primary);
+    font-size: 0.75rem;
+    flex-shrink: 0;
+    animation: iconSpinPulse 0.7s ease;
+}
+
+.model-switch-text strong {
+    color: var(--text-color);
+    font-weight: 700;
+}
+
+.model-switch-banner.fade-out {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+@keyframes modelSwitchPop {
+    0% {
+        opacity: 0;
+        transform: translateY(10px) scale(0.92);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes switchLineSweep {
+    0% { transform: scaleX(0); opacity: 0.4; }
+    60% { transform: scaleX(1); opacity: 1; }
+    100% { transform: scaleX(1); opacity: 0.85; }
+}
+
+@keyframes iconSpinPulse {
+    0% { transform: rotate(-35deg) scale(0.8); }
+    60% { transform: rotate(12deg) scale(1.12); }
+    100% { transform: rotate(0deg) scale(1); }
+}
     </style>
 </head>
 <body data-theme="auto">
@@ -1506,6 +1587,44 @@ function setModelSelectValue(modelId) {
     }
 }
 
+function getFriendlyModelName(modelId) {
+    const names = {
+        "@cf/meta/llama-4-scout-17b-16e-instruct": "Llama 4",
+        "@cf/google/gemma-4-26b-a4b-it": "Gemma 4",
+        "@cf/mistral/mistral-7b-instruct-v0.2-lora": "Mistral",
+        "@cf/qwen/qwen3.8-27b": "Qwen"
+    };
+    return names[modelId] || modelId;
+}
+
+function showModelSwitchAnimation(targetContainer, fromModel, toModel, autoHideMs = 4500) {
+    if (!targetContainer || !fromModel || !toModel || fromModel === toModel) return;
+
+    const fromName = getFriendlyModelName(fromModel);
+    const toName = getFriendlyModelName(toModel);
+
+    const banner = document.createElement("div");
+    banner.className = "model-switch-banner";
+    banner.innerHTML = `
+        <span class="model-switch-icon"><i class="fas fa-wand-magic-sparkles"></i></span>
+        <span class="model-switch-text">
+            Wir haben das Modell von <strong>${fromName}</strong> zu <strong>${toName}</strong> gewechselt, um dein Erlebnis zu verfeinern.
+        </span>
+    `;
+
+    // Direkt über der Bot-Bubble bzw. im Loading-Element einsetzen
+    targetContainer.prepend(banner);
+
+    if (autoHideMs > 0) {
+        setTimeout(() => {
+            if (!banner.isConnected) return;
+            banner.classList.add("fade-out");
+            setTimeout(() => banner.remove(), 360);
+        }, autoHideMs);
+    }
+}
+    
+
 const SHORT_CHAT_PROMPT = `
 # MODUS: NORMALER CHAT
 Antworte natürlich, hilfreich und ausführlich OHNE Spezial-Format ([TRIP], [RECIPE], [QUIZ]).
@@ -1953,9 +2072,14 @@ const selectedMode = document.getElementById("mode-select").value;
             ? await detectModeWithMistral(text)
             : selectedMode;
 
-    // 2. Modell bestimmen (kein Wechsel, wenn bereits Gemma 4 oder Qwen im Special Mode)
+// 2. Modell bestimmen (kein Wechsel, wenn bereits Gemma 4 oder Qwen im Special Mode)
     const activeModel = resolveActiveModel(activeMode, rawSelectedModel);
     setModelSelectValue(activeModel);
+
+    // Animation anzeigen, falls tatsächlich gewechselt wurde
+    if (rawSelectedModel !== activeModel) {
+        showModelSwitchAnimation(loadingIndicator, rawSelectedModel, activeModel);
+    }
 
     // 3. Builder-Animation nur bei Spezialmodi starten
     const builderType = SPECIAL_MODES.includes(activeMode) ? activeMode : null;
