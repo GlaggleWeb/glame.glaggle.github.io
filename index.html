@@ -13,9 +13,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
-    <!-- APPWRITE SDK -->
-    <script src="https://cdn.jsdelivr.net/npm/appwrite@14.0.0"></script>
-    
     <style>
         /* --- KLASSISCHES GLAGGLE DESIGN --- */
         :root {
@@ -1207,27 +1204,6 @@
 
     </div>
 <script>
-    // Magic Link Callback direkt beim Laden abfangen
-(function checkMagicLinkCallback() {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('userId') && urlParams.get('secret')) {
-        openAuthModal(); // öffnet automatisch im Bestätigungs-Schritt
-    }
-})();
-    // --- APPWRITE CONFIG (Gekoppelt mit deiner bestehenden DB) ---
-    const client = new Appwrite.Client()
-        .setEndpoint('https://cloud.appwrite.io/v1')
-        .setProject('69fb638a002b7d03d829'); 
-
-    const account = new Appwrite.Account(client);
-    const databases = new Appwrite.Databases(client);
-
-    const DB_ID = '69fb65330007c1a1af0a';
-    const COLL_ACCOUNTS = 'accounts'; // Deine registrierten Profile
-    const COLL_CHATS = 'glame_chats';  // Deine Cloud-Chats (Speichert jeweils bis zu 3)
-
-    let currentUser = null;
-    let glaggleProfile = null; 
 
     let attachedImage = null;
     let allChats = JSON.parse(localStorage.getItem("glame_v4_chats")) || {};
@@ -1253,7 +1229,6 @@ let lastLabelTs = 0;        // ← neu: global
 
     // Init Logic
     if (!allChats[currentId]) createNewChat();
-    checkAuth();
 
 
     userInput.addEventListener("input", function() {
@@ -1348,219 +1323,6 @@ let lastLabelTs = 0;        // ← neu: global
         reader.readAsDataURL(file);
     });
 }
-    
-    // ==========================================
-    // AUTH LOGIC & SYNC (FIXED LOGIN ORDER)
-    // ==========================================
-    async function checkAuth() {
-        try {
-            currentUser = await account.get();
-            await fetchGlaggleProfile(currentUser.email);
-            
-            const displayHeaderName = glaggleProfile ? glaggleProfile.userName : currentUser.name;
-            document.getElementById("user-profile-btn").innerHTML = `<i class="fas fa-sign-out-alt"></i> ${displayHeaderName}`;
-            document.getElementById("user-profile-btn").onclick = logout;
-            
-            await loadChatsFromCloud();
-        } catch (e) {
-            currentUser = null;
-            glaggleProfile = null;
-            document.getElementById("user-profile-btn").innerHTML = `<i class="fas fa-user-circle"></i> Login`;
-            document.getElementById("user-profile-btn").onclick = openAuthModal;
-        }
-        renderChatList();
-        renderMessages();
-    }
-
-    async function fetchGlaggleProfile(email) {
-        try {
-            const res = await databases.listDocuments(DB_ID, COLL_ACCOUNTS, [
-                Appwrite.Query.equal('userEmail', email)
-            ]);
-            if (res.documents.length > 0) {
-                glaggleProfile = res.documents[0];
-            }
-        } catch (e) {
-            console.error("Konnte Glaggle Profildaten nicht laden", e);
-        }
-    }
-
-
-    function openAuthModal() {
-    document.getElementById("auth-modal").style.display = "flex";
-    document.getElementById("auth-error").innerText = "";
-    document.getElementById("auth-identifier").value = "";
-
-    // Prüfen ob gerade ein Magic Link Callback in der URL ist
-    const urlParams = new URLSearchParams(window.location.search);
-    const userId = urlParams.get('userId');
-    const secret = urlParams.get('secret');
-
-    if (userId && secret) {
-        document.getElementById("auth-step1").style.display = "none";
-        document.getElementById("auth-step-confirm").style.display = "block";
-    } else {
-        document.getElementById("auth-step1").style.display = "block";
-        document.getElementById("auth-step-confirm").style.display = "none";
-    }
-}
-
-function closeAuthModal() {
-    document.getElementById("auth-modal").style.display = "none";
-}
-
-async function requestLoginLink() {
-    const errorEl = document.getElementById("auth-error");
-    const spinner = document.getElementById("auth-spinner");
-    const btn = document.getElementById("btn-login");
-    const input = document.getElementById("auth-identifier").value.trim();
-
-    errorEl.innerText = "";
-    if (!input) { errorEl.innerText = "Bitte gib einen Benutzernamen oder eine E-Mail ein."; return; }
-
-    spinner.style.display = "block";
-    btn.disabled = true;
-    let targetEmail = "";
-
-    try {
-        if (input.includes('@')) {
-            targetEmail = input;
-        } else {
-            const response = await databases.listDocuments(DB_ID, COLL_ACCOUNTS, [
-                Appwrite.Query.equal('userName', input)
-            ]);
-            if (response.documents.length > 0) {
-                targetEmail = response.documents[0].userEmail;
-            } else {
-                throw new Error("Konto wurde nicht gefunden.");
-            }
-        }
-
-        try { await account.deleteSession('current'); } catch(e) {}
-
-        const userId = Appwrite.ID.unique();
-        await account.createMagicURLToken(userId, targetEmail, window.location.href);
-
-        errorEl.style.color = "#34A853";
-        errorEl.innerText = "E-Mail versendet! Bitte prüfe dein Postfach.";
-        btn.disabled = true;
-        btn.innerText = "Link gesendet...";
-
-    } catch (error) {
-        errorEl.style.color = "var(--danger)";
-        errorEl.innerText = "Fehler: " + error.message;
-        btn.disabled = false;
-    } finally {
-        spinner.style.display = "none";
-    }
-}
-
-async function confirmLoginLink() {
-    const spinner = document.getElementById("confirm-spinner");
-    const urlParams = new URLSearchParams(window.location.search);
-    const userId = urlParams.get('userId');
-    const secret = urlParams.get('secret');
-
-    if (!userId || !secret) {
-        document.getElementById("auth-error").innerText = "Ungültiger oder abgelaufener Link.";
-        return;
-    }
-
-    spinner.style.display = "block";
-
-    try {
-        try { await account.deleteSession('current'); } catch(e) {}
-        await account.updateMagicURLSession(userId, secret);
-
-        window.history.replaceState({}, document.title, window.location.pathname);
-        closeAuthModal();
-        await checkAuth();
-
-    } catch (error) {
-        document.getElementById("auth-error").innerText = "Link ungültig oder abgelaufen.";
-    } finally {
-        spinner.style.display = "none";
-    }
-}
-
-    async function logout() {
-        if(confirm("Möchtest du dich abmelden? Deine lokalen Chats bleiben erhalten.")) {
-            try {
-                await account.deleteSession('current');
-                currentUser = null;
-                glaggleProfile = null;
-                checkAuth();
-            } catch (e) { console.error("Logout fehlgeschlagen", e); }
-        }
-    }
-
-    // ==========================================
-    // CLOUD SYNCING (EXAKT 3 CHATS)
-    // ==========================================
-    async function loadChatsFromCloud() {
-        if (!currentUser) return;
-        try {
-            const response = await databases.listDocuments(DB_ID, COLL_CHATS, [
-                Appwrite.Query.equal('userId', currentUser.$id)
-            ]);
-            
-            let loadedSomething = false;
-            response.documents.forEach(doc => {
-                if (!allChats[doc.chatId] || allChats[doc.chatId].date < doc.timestamp) {
-                    allChats[doc.chatId] = {
-                        title: doc.title,
-                        messages: JSON.parse(doc.messages),
-                        date: doc.timestamp
-                    };
-                    loadedSomething = true;
-                }
-            });
-
-            if (loadedSomething) {
-                save();
-                if (!allChats[currentId]) currentId = Object.keys(allChats)[0] || "chat_" + Date.now();
-            }
-        } catch (e) {
-            console.log("Cloud-Chats noch leer oder noch nicht initialisiert.", e);
-        }
-    }
-
-    async function syncChatsToCloud() {
-        if (!currentUser) return;
-        const chatIds = Object.keys(allChats).sort((a,b) => allChats[b].date - allChats[a].date).slice(0, 3);
-        
-        try {
-            const response = await databases.listDocuments(DB_ID, COLL_CHATS, [
-                Appwrite.Query.equal('userId', currentUser.$id)
-            ]);
-
-            const existingDocs = {};
-            response.documents.forEach(doc => existingDocs[doc.chatId] = doc.$id);
-
-            for (const id of chatIds) {
-                const data = {
-                    userId: currentUser.$id,
-                    chatId: id,
-                    title: allChats[id].title,
-                    messages: JSON.stringify(allChats[id].messages),
-                    timestamp: allChats[id].date
-                };
-
-                if (existingDocs[id]) {
-                    await databases.updateDocument(DB_ID, COLL_CHATS, existingDocs[id], data);
-                    delete existingDocs[id];
-                } else {
-                    await databases.createDocument(DB_ID, COLL_CHATS, Appwrite.ID.unique(), data);
-                }
-            }
-
-            for (const docId of Object.values(existingDocs)) {
-                await databases.deleteDocument(DB_ID, COLL_CHATS, docId);
-            }
-        } catch (e) {
-            console.warn("Cloud-Sync fehlgeschlagen.", e);
-        }
-    }
 
 
     // ==========================================
