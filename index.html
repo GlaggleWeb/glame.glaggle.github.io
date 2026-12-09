@@ -2407,7 +2407,6 @@ function updateBubbleContent(bubble, content, reasoningText = "", isThinking = f
         currentId = "chat_" + Date.now();
         allChats[currentId] = { title: "Neuer Chat", messages: [], date: Date.now() };
         save();
-        syncChatsToCloud();
         renderChatList();
         renderMessages();
     }
@@ -2548,7 +2547,6 @@ function renderStarterPrompts() {
                 save();
                 renderMessages();
                 renderChatList();
-                syncChatsToCloud(); // Fire & forget Synchronisierung
             } else {
                 // Wenn es der allerletzte Chat war, mache einen neuen komplett leeren
                 createNewChat(); // (createNewChat ruft save() und syncChatsToCloud() selber auf)
