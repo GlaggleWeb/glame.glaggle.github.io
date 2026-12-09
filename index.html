@@ -1388,35 +1388,24 @@ function getFriendlyModelName(modelId) {
     };
     return names[modelId] || modelId;
 }
+function renderChatGreeting() {
+    const greetingText =
+        "Hey! Schön, dass du da bist 🌟 Wie kann ich dir heute helfen? Frag mich einfach drauf los, plane einen Trip, koche ein Rezept oder starte ein Quiz!";
 
-    function renderStarterPrompts() {
-    if (!chatWindow) return;
-
-    const prompts = [
-        "Was steht heute an?",
-        "Erstelle einen Wochenplan für mich",
-        "Gib mir ein schnelles Rezept für heute Abend",
-        "Erkläre mir ein Thema mit einem kurzen Quiz"
-    ];
-
-    const box = document.createElement("div");
-    box.className = "starter-prompts";
-
-    prompts.forEach(text => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "starter-prompt-btn";
-        btn.textContent = text;
-        btn.onclick = () => {
-            userInput.value = text;
-            userInput.dispatchEvent(new Event("input"));
-            handleSend();
-        };
-        box.appendChild(btn);
-    });
-
-    chatWindow.appendChild(box);
+    if (typeof addMsgUI === "function") {
+        addMsgUI("bot", greetingText);
+    } else if (chatWindow) {
+        const msgEl = document.createElement("div");
+        msgEl.className = "message bot-message chat-greeting";
+        msgEl.innerHTML = `<div class="bubble">${greetingText}</div>`;
+        chatWindow.appendChild(msgEl);
+        chatWindow.scrollTop = chatWindow.scrollHeight;
+    }
 }
+
+// Ruft sich beim Start automatisch auf
+renderChatGreeting();
+    
 function showModelFogSweep(fromModel, toModel) {
     if (!fromModel || !toModel || fromModel === toModel) return;
 
